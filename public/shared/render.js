@@ -1,0 +1,325 @@
+// 맵, 캐릭터, 미니맵 그리기 (학생·교사 화면 공용)
+(function () {
+  // 오래된 크롬(업데이트가 끝난 크롬북 등)에는 roundRect가 없어서 직접 만들어 줌
+  if (!CanvasRenderingContext2D.prototype.roundRect) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      r = Math.min(typeof r === 'number' ? r : 0, w / 2, h / 2);
+      this.moveTo(x + r, y);
+      this.arcTo(x + w, y, x + w, y + h, r);
+      this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r);
+      this.arcTo(x, y, x + w, y, r);
+      this.closePath();
+    };
+  }
+
+  const TEAM_COLOR = ['#2d6cdf', '#e0413a', '#888888'];
+  const P = {};
+  for (const part of window.Looks.PARTS) P[part.key] = part;
+
+  // ---------- 캔버스 크기 ----------
+  // 부모 영역에 꽉 차게 (학생: 카메라 화면)
+  function fillCanvas(canvas) {
+    const box = canvas.parentElement.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.width = box.width + 'px';
+    canvas.style.height = box.height + 'px';
+    canvas.width = Math.round(box.width * dpr);
+    canvas.height = Math.round(box.height * dpr);
+    return { dpr, w: box.width, h: box.height };
+  }
+  // 맵 비율에 맞춰 (교사: 전체 지도)
+  function fitCanvas(canvas, map) {
+    const box = canvas.parentElement.getBoundingClientRect();
+    const scale = Math.min(box.width / map.W, box.height / map.H);
+    const dpr = window.devicePixelRatio || 1;
+    canvas.style.width = map.W * scale + 'px';
+    canvas.style.height = map.H * scale + 'px';
+    canvas.width = Math.round(map.W * scale * dpr);
+    canvas.height = Math.round(map.H * scale * dpr);
+    return scale * dpr;
+  }
+
+  // ---------- 맵 ----------
+  function shapePath(ctx, s) {
+    ctx.beginPath();
+    if (s.shape === 'rect') ctx.rect(s.x, s.y, s.w, s.h);
+    else if (s.shape === 'circle') ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    else if (s.shape === 'oval') ctx.ellipse(s.x, s.y, s.rx, s.ry, 0, 0, Math.PI * 2);
+    else if (s.shape === 'line') { ctx.moveTo(s.x1, s.y1); ctx.lineTo(s.x2, s.y2); }
+  }
+  function drawShape(ctx, s) {
+    shapePath(ctx, s);
+    if (s.color) { ctx.fillStyle = s.color; ctx.fill(); }
+    if (s.stroke) { ctx.strokeStyle = s.stroke; ctx.lineWidth = s.width || 2; ctx.stroke(); }
+  }
+  function label(ctx, s) {
+    if (!s.label) return;
+    const cx = s.shape === 'circle' ? s.x : s.x + s.w / 2;
+    const cy = s.shape === 'circle' ? s.y + s.r + 12 : s.y + s.h / 2;
+    ctx.font = 'bold 15px sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.strokeText(s.label, cx, cy);
+    ctx.fillStyle = '#fff'; ctx.fillText(s.label, cx, cy);
+  }
+
+  function drawMap(ctx, map, opts = {}) {
+    ctx.fillStyle = map.ground; ctx.fillRect(0, 0, map.W, map.H);
+    // 잔디/바닥 무늬
+    ctx.fillStyle = 'rgba(255,255,255,.035)';
+    for (let x = 0; x < map.W; x += 160) ctx.fillRect(x, 0, 80, map.H);
+    ctx.fillStyle = 'rgba(45,108,223,.14)'; ctx.fillRect(0, 0, map.zone, map.H);
+    ctx.fillStyle = 'rgba(224,65,58,.14)'; ctx.fillRect(map.W - map.zone, 0, map.zone, map.H);
+    for (const d of map.deco) drawShape(ctx, d);
+    for (const o of map.obstacles) { // 그림자
+      ctx.save(); ctx.translate(0, 5); ctx.globalAlpha = 0.25;
+      shapePath(ctx, o); ctx.fillStyle = '#000'; ctx.fill(); ctx.restore();
+    }
+    for (const o of map.obstacles) drawShape(ctx, o);
+    if (opts.labels !== false) {
+      for (const d of map.deco) label(ctx, d);
+      for (const o of map.obstacles) label(ctx, o);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, map.W, map.H);
+  }
+
+  const thumbs = {};
+  function mapThumb(map, w) {
+    const key = map.id + ':' + map.W + ':' + w;
+    if (thumbs[key]) return thumbs[key];
+    const c = document.createElement('canvas');
+    const sc = w / map.W;
+    c.width = Math.round(w); c.height = Math.round(map.H * sc);
+    const x = c.getContext('2d');
+    x.scale(sc, sc);
+    drawMap(x, map, { labels: false });
+    return (thumbs[key] = c);
+  }
+
+  // ---------- 캐릭터 ----------
+  function ellipse(ctx, x, y, rx, ry, fill) {
+    ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill();
+  }
+  function circle(ctx, x, y, r, fill) { ellipse(ctx, x, y, r, r, fill); }
+  function rrect(ctx, x, y, w, h, r, fill) {
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fillStyle = fill; ctx.fill();
+  }
+
+  // look: {skin,hair,hairColor,top,outfit,hat,acc}, (x,y): 발밑 원의 중심
+  function drawCharacter(ctx, x, y, look, o = {}) {
+    look = look || {};
+    const sc = o.scale || 1;
+    const fx = o.fx || 0, fy = o.fy || 0;
+    const skin = P.skin.colors[look.skin || 0];
+    const hc = P.hairColor.colors[look.hairColor || 0];
+    const oc = P.outfit.colors[look.outfit || 0];
+    const team = TEAM_COLOR[o.team ?? 2];
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(sc, sc);
+    if (o.alive === false) { ctx.globalAlpha = 0.35; ctx.filter = 'grayscale(1)'; }
+
+    // 팀 표시: 발밑 원
+    ellipse(ctx, 0, 14, 17, 6.5, 'rgba(0,0,0,.3)');
+    ctx.beginPath(); ctx.ellipse(0, 14, 17, 6.5, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = team; ctx.lineWidth = 3.5; ctx.stroke();
+    if (o.me) { ctx.beginPath(); ctx.ellipse(0, 14, 22, 9, 0, 0, Math.PI * 2); ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 2.5; ctx.stroke(); }
+
+    // 뒤쪽 소품
+    if (look.acc === 6) { // 날개
+      ellipse(ctx, -14, -2, 9, 13, '#ffffff'); ellipse(ctx, 14, -2, 9, 13, '#ffffff');
+      ellipse(ctx, -14, -2, 5, 9, '#e8f1ff'); ellipse(ctx, 14, -2, 5, 9, '#e8f1ff');
+    }
+    if (look.acc === 3) { // 망토
+      ctx.beginPath(); ctx.moveTo(-10, -5); ctx.lineTo(10, -5); ctx.lineTo(15, 13); ctx.lineTo(-15, 13); ctx.closePath();
+      ctx.fillStyle = '#6c3483'; ctx.fill();
+    }
+    if (look.acc === 4) rrect(ctx, -13, -3, 26, 13, 4, '#8d6e63'); // 배낭
+    if (look.top === 2) circle(ctx, 0, -13, 13.5, oc); // 후드
+    if (look.hair === 2) ellipse(ctx, 0, -9, 13, 12, hc); // 긴 머리 뒤
+    if (look.hair === 6) ellipse(ctx, 0, -2, 5, 8, hc); // 포니테일
+
+    // 다리
+    const pants = look.top === 4 ? oc : look.top === 5 ? '#f4f4f4' : '#34495e';
+    rrect(ctx, -7.5, 7, 6, 8, 2, pants); rrect(ctx, 1.5, 7, 6, 8, 2, pants);
+    // 팔
+    circle(ctx, -12, 2, 3.6, skin); circle(ctx, 12, 2, 3.6, skin);
+    // 몸통
+    const shirt = (look.top === 4 || look.top === 5) ? '#f7f7f7' : oc;
+    rrect(ctx, -10.5, -5, 21, 15, 5, shirt);
+    ctx.save(); ctx.beginPath(); ctx.roundRect(-10.5, -5, 21, 15, 5); ctx.clip();
+    if (look.top === 1) { // 줄무늬
+      ctx.fillStyle = oc === '#f4f4f4' ? '#2d3436' : 'rgba(255,255,255,.75)';
+      ctx.fillRect(-11, -1, 22, 2.5); ctx.fillRect(-11, 4.5, 22, 2.5);
+    } else if (look.top === 2) { // 후드티 주머니
+      ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.fillRect(-6, 4, 12, 5);
+    } else if (look.top === 3) { // 운동복
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(-10.5, -5, 2.5, 15); ctx.fillRect(8, -5, 2.5, 15);
+      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(-0.6, -5, 1.2, 15);
+    } else if (look.top === 4) { // 멜빵
+      ctx.fillStyle = oc; ctx.fillRect(-7, -5, 3, 15); ctx.fillRect(4, -5, 3, 15); ctx.fillRect(-10.5, 4, 21, 6);
+    } else if (look.top === 5) { // 도복
+      ctx.strokeStyle = '#bbb'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(-5, -5); ctx.lineTo(1, 4); ctx.moveTo(5, -5); ctx.lineTo(-1, 4); ctx.stroke();
+      ctx.fillStyle = oc === '#f4f4f4' ? '#2d3436' : oc; ctx.fillRect(-10.5, 4, 21, 2.6);
+    }
+    ctx.restore();
+    if (look.acc === 4) { ctx.fillStyle = '#5d4037'; ctx.fillRect(-7, -5, 2.2, 10); ctx.fillRect(4.8, -5, 2.2, 10); }
+    if (look.acc === 5) rrect(ctx, -9, -6.5, 18, 4.5, 2, '#f5b041'); // 목도리
+
+    // 머리
+    circle(ctx, 0, -13, 11, skin);
+    const top = () => { ctx.beginPath(); ctx.arc(0, -13.5, 11.6, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fillStyle = hc; ctx.fill(); };
+    switch (look.hair) {
+      case 0: top(); ellipse(ctx, -5, -19, 6, 3.4, hc); break;
+      case 1: top(); for (const [a, b] of [[-9, -20], [-4, -24], [2, -24], [8, -20], [0, -21]]) circle(ctx, a, b, 4.2, hc); break;
+      case 2: top(); rrect(ctx, -12.5, -16, 4.5, 15, 2, hc); rrect(ctx, 8, -16, 4.5, 15, 2, hc); break;
+      case 3: top(); circle(ctx, -13, -9, 5, hc); circle(ctx, 13, -9, 5, hc); break;
+      case 4: ctx.globalAlpha *= 0.55; top(); ctx.globalAlpha /= 0.55; break;
+      case 5: top(); ctx.beginPath();
+        for (let i = -2; i <= 2; i++) { ctx.moveTo(i * 4.5 - 3, -21); ctx.lineTo(i * 4.5, -29 + Math.abs(i) * 2); ctx.lineTo(i * 4.5 + 3, -21); }
+        ctx.fillStyle = hc; ctx.fill(); break;
+      case 6: top(); circle(ctx, 0, -24, 3.5, hc); break;
+    }
+
+    // 눈
+    const ex = fx * 2.2, ey = fy * 1.5;
+    if (o.alive === false) {
+      ctx.strokeStyle = '#333'; ctx.lineWidth = 1.4; ctx.beginPath();
+      for (const cx of [-4, 4]) { ctx.moveTo(cx - 1.8, -13.8); ctx.lineTo(cx + 1.8, -10.2); ctx.moveTo(cx + 1.8, -13.8); ctx.lineTo(cx - 1.8, -10.2); }
+      ctx.stroke();
+    } else {
+      circle(ctx, -4 + ex, -12 + ey, 1.7, '#222'); circle(ctx, 4 + ex, -12 + ey, 1.7, '#222');
+      ellipse(ctx, -7 + ex * 0.5, -8.5, 2, 1.2, 'rgba(255,120,120,.45)'); ellipse(ctx, 7 + ex * 0.5, -8.5, 2, 1.2, 'rgba(255,120,120,.45)');
+    }
+    if (look.acc === 1) {
+      ctx.strokeStyle = '#333'; ctx.lineWidth = 1.2; ctx.beginPath();
+      ctx.arc(-4 + ex, -12 + ey, 3.3, 0, Math.PI * 2); ctx.moveTo(7.3 + ex, -12 + ey); ctx.arc(4 + ex, -12 + ey, 3.3, 0, Math.PI * 2);
+      ctx.moveTo(-0.7 + ex, -12 + ey); ctx.lineTo(0.7 + ex, -12 + ey); ctx.stroke();
+    }
+    if (look.acc === 2) {
+      rrect(ctx, -8 + ex, -14.5 + ey, 7, 4.6, 2, '#111'); rrect(ctx, 1 + ex, -14.5 + ey, 7, 4.6, 2, '#111');
+      ctx.fillStyle = '#111'; ctx.fillRect(-1 + ex, -13 + ey, 2, 1.2);
+    }
+
+    // 모자
+    switch (look.hat) {
+      case 1: // 야구모자
+        ctx.beginPath(); ctx.arc(0, -15, 11.5, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#34495e'; ctx.fill();
+        ellipse(ctx, fx * 7, -15.5 + Math.max(0, fy) * 2, 10, 3, '#2c3e50'); circle(ctx, 0, -26, 1.8, '#fff'); break;
+      case 2: // 비니
+        ctx.beginPath(); ctx.arc(0, -15, 11.8, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#9b59b6'; ctx.fill();
+        rrect(ctx, -12, -17, 24, 4, 2, '#7d3c98'); circle(ctx, 0, -27.5, 3.5, '#f5eef8'); break;
+      case 3: // 머리띠
+        ctx.beginPath(); ctx.arc(0, -13, 11.8, Math.PI * 1.1, Math.PI * 1.9); ctx.strokeStyle = '#ff6b81'; ctx.lineWidth = 3; ctx.stroke(); break;
+      case 4: // 헤드폰
+        ctx.beginPath(); ctx.arc(0, -13, 13, Math.PI * 1.05, Math.PI * 1.95); ctx.strokeStyle = '#222'; ctx.lineWidth = 2.6; ctx.stroke();
+        rrect(ctx, -15, -16, 5, 8, 2, '#e74c3c'); rrect(ctx, 10, -16, 5, 8, 2, '#e74c3c'); break;
+      case 5: // 밀짚모자
+        ellipse(ctx, 0, -19, 18, 5, '#e3bf6b');
+        ctx.beginPath(); ctx.arc(0, -19, 9, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#d9ad4f'; ctx.fill();
+        ctx.fillStyle = '#c0392b'; ctx.fillRect(-9, -21, 18, 2.2); break;
+      case 6: // 고양이 귀
+        for (const s of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(s * 3, -22); ctx.lineTo(s * 9, -30); ctx.lineTo(s * 11, -19); ctx.closePath(); ctx.fillStyle = hc; ctx.fill();
+          ctx.beginPath(); ctx.moveTo(s * 5, -22); ctx.lineTo(s * 8.6, -27); ctx.lineTo(s * 9.6, -20.5); ctx.closePath(); ctx.fillStyle = '#ffb6c1'; ctx.fill();
+        }
+        break;
+      case 7: // 토끼 귀
+        for (const s of [-1, 1]) { ellipse(ctx, s * 5, -30, 3.6, 9, '#ffffff'); ellipse(ctx, s * 5, -30, 1.8, 6.5, '#ffb6c1'); }
+        break;
+    }
+    ctx.restore();
+  }
+
+  // players: [{id,n,t,x,y,fx,fy,a,s}], opts: {meId, cards, cardName, looks, charScale}
+  function drawPlayers(ctx, players, opts = {}) {
+    const k = opts.charScale || 1;
+    const sorted = players.slice().sort((a, b) => (a.a !== b.a ? (a.a ? 1 : -1) : a.y - b.y));
+    for (const p of sorted) {
+      const look = opts.looks && opts.looks[p.id];
+      if (p.s && p.a) {
+        ctx.beginPath(); ctx.arc(p.x, p.y, 24 * k, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+      }
+      drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: p.a, me: p.id === opts.meId, scale: k });
+
+      // 이름표 (팀 색)
+      ctx.save();
+      ctx.globalAlpha = p.a ? 1 : 0.5;
+      ctx.font = `bold ${Math.round(13 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const text = p.a ? p.n : p.n + ' (아웃)';
+      const tw = ctx.measureText(text).width + 10 * k, th = 18 * k, ty = p.y - 40 * k;
+      ctx.beginPath(); ctx.roundRect(p.x - tw / 2, ty - th / 2, tw, th, 8 * k);
+      ctx.fillStyle = TEAM_COLOR[p.t]; ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(text, p.x, ty + 1);
+      const card = opts.cards && opts.cards[p.id];
+      if (card) {
+        const c = opts.cardName(card);
+        ctx.font = `bold ${Math.round(12 * k)}px sans-serif`;
+        const w = ctx.measureText(c).width + 8 * k, cy = p.y + 26 * k;
+        ctx.fillStyle = card.type === 'king' ? '#ffd54f' : 'rgba(0,0,0,.75)';
+        ctx.beginPath(); ctx.roundRect(p.x - w / 2, cy - 8 * k, w, 16 * k, 4 * k); ctx.fill();
+        ctx.fillStyle = card.type === 'king' ? '#000' : '#fff';
+        ctx.fillText(c, p.x, cy + 1);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 미니맵: 우리 팀만 표시
+  function drawMinimap(ctx, map, x, y, w, players, meId, myTeam) {
+    const th = mapThumb(map, w), sc = w / map.W, h = th.height;
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+    ctx.drawImage(th, x, y, w, h);
+    ctx.globalAlpha = 1;
+    for (const p of players) {
+      if (p.t !== myTeam && p.id !== meId) continue;
+      if (!p.a) continue;
+      ctx.beginPath(); ctx.arc(x + p.x * sc, y + p.y * sc, p.id === meId ? 4.5 : 3, 0, Math.PI * 2);
+      ctx.fillStyle = p.id === meId ? '#ffeb3b' : TEAM_COLOR[p.t]; ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    ctx.restore();
+    return h;
+  }
+
+  // 서버 상태를 부드럽게 보간
+  function Smoother() {
+    const shown = new Map();
+    return {
+      update(players, k = 0.35) {
+        const out = [];
+        for (const p of players) {
+          const s = shown.get(p.id);
+          if (!s || Math.hypot(s.x - p.x, s.y - p.y) > 150) shown.set(p.id, { x: p.x, y: p.y });
+          else { s.x += (p.x - s.x) * k; s.y += (p.y - s.y) * k; }
+          const v = shown.get(p.id);
+          out.push({ ...p, x: v.x, y: v.y });
+        }
+        return out;
+      },
+    };
+  }
+
+  // 대기실: 팀별로 진영에 줄 세워 보여주기
+  function lobbyPositions(map, players) {
+    const out = [];
+    for (const t of [0, 1, 2]) {
+      const list = players.filter(p => p.team === t);
+      const cols = t === 2 ? 8 : 3, gap = 70;
+      const x0 = t === 0 ? 70 : t === 1 ? map.W - 70 - (cols - 1) * gap : map.W / 2 - (cols - 1) * gap / 2;
+      const rows = Math.ceil(list.length / cols);
+      const y0 = t === 2 ? map.H - 60 - (rows - 1) * 80 : map.H / 2 - (rows - 1) * 40;
+      list.forEach((p, i) => out.push({
+        id: p.id, n: p.name, t, x: x0 + (i % cols) * gap, y: y0 + Math.floor(i / cols) * 80,
+        fx: t === 0 ? 0.5 : t === 1 ? -0.5 : 0, fy: 0.5, a: true, s: false,
+      }));
+    }
+    return out;
+  }
+
+  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, lobbyPositions, Smoother };
+})();

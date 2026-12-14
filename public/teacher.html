@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>택틱스 게임 - 선생님</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  .side.wide { width: 400px; overflow-y: auto; }
+  .side.wide .feed { min-height: 220px; max-height: 320px; flex: none; }
+  .joininfo { text-align: center; }
+  .joininfo .code { font-size: 46px; font-weight: 900; letter-spacing: 6px; color: #ffd54f; }
+  .joininfo .url { font-size: 18px; font-weight: 700; word-break: break-all; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid2 label { font-size: 13px; color: #c5cee0; display: block; margin-bottom: 3px; }
+  .grid2 input, .grid2 select { width: 100%; padding: 7px 9px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btns button { flex: 1; }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 14px; margin-top: 8px; }
+  .check input { width: auto; }
+  @media (max-width: 820px) { .side.wide { width: 100%; } }
+</style>
+</head>
+<body>
+
+<div id="setup" class="center">
+  <div class="panel">
+    <h1>⭐ 택틱스 게임 · 선생님</h1>
+    <div class="muted">방을 만들면 학생들이 방 코드로 들어올 수 있어요.</div>
+    <label for="maxPlayers">참여 학생 수 (최대)</label>
+    <input id="maxPlayers" type="number" min="2" max="60" value="30">
+    <label for="mapId">장소</label>
+    <select id="mapId"></select>
+    <label for="mapSize">장소 크기</label>
+    <select id="mapSize"></select>
+    <label for="durationMin">경기 시간 (분)</label>
+    <input id="durationMin" type="number" min="1" max="40" value="15">
+    <label for="strategySec">작전 회의 시간 (초, 0이면 바로 시작)</label>
+    <input id="strategySec" type="number" min="0" max="600" value="120">
+    <label class="check"><input type="checkbox" id="backOnly"> 등 뒤에서만 잡을 수 있음 (어려움)</label>
+    <button id="createBtn" class="big">방 만들기</button>
+  </div>
+</div>
+
+<div id="dash" class="game hidden">
+  <div class="stage">
+    <canvas id="cv"></canvas>
+    <div class="overlay"><div class="msg hidden" id="ovl"></div></div>
+  </div>
+  <div class="side wide">
+    <section class="joininfo">
+      <div class="muted">학생 접속 주소 (같은 와이파이)</div>
+      <div class="url" id="url"></div>
+      <div class="muted" style="margin-top:6px">방 코드</div>
+      <div class="code" id="codeBig"></div>
+      <button id="newRoomBtn" class="ghost" style="padding:4px 10px;font-size:12px">새 방 만들기</button>
+    </section>
+    <section class="topbar">
+      <div>
+        <div class="muted" id="phaseLabel">대기 중</div>
+        <div class="timer" id="timer">--:--</div>
+      </div>
+      <div class="score"><span class="t0" id="s0">0</span> : <span class="t1" id="s1">0</span></div>
+    </section>
+    <section>
+      <div class="btns">
+        <button id="startBtn" class="ok">▶ 카드 나눠주고 시작</button>
+        <button id="skipBtn" class="ghost hidden">작전 회의 끝내기</button>
+        <button id="endBtn" class="danger hidden">■ 경기 끝내기</button>
+        <button id="lobbyBtn" class="ghost hidden">대기실로</button>
+      </div>
+    </section>
+    <section id="settingsBox">
+      <h3>설정</h3>
+      <div class="grid2">
+        <div><label>최대 인원</label><input id="s_maxPlayers" type="number" min="2" max="60"></div>
+        <div><label>장소</label><select id="s_mapId"></select></div>
+        <div><label>장소 크기</label><select id="s_mapSize"></select></div>
+        <div><label>경기 시간(분)</label><input id="s_durationMin" type="number" min="1" max="40"></div>
+        <div><label>작전 회의(초)</label><input id="s_strategySec" type="number" min="0" max="600"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="s_backOnly"> 등 뒤에서만 잡을 수 있음</label>
+    </section>
+    <section>
+      <div class="topbar">
+        <h3 style="margin:0">참가자 <span id="count"></span></h3>
+        <button id="shuffleBtn" class="ghost" style="padding:5px 10px;font-size:13px">팀 섞기</button>
+      </div>
+      <div class="teams">
+        <div class="team"><h4 class="t0">파랑 팀 <span id="c0"></span></h4><ul id="list0"></ul></div>
+        <div class="team"><h4 class="t1">빨강 팀 <span id="c1"></span></h4><ul id="list1"></ul></div>
+      </div>
+      <div class="team" style="margin-top:10px">
+        <div class="topbar"><h4 style="margin:0;color:#c5cee0">👀 관전·심판 <span id="c2"></span></h4>
+        <button id="rotateBtn" class="ghost" style="padding:4px 8px;font-size:12px">다음 사람과 교대</button></div>
+        <ul id="list2" style="margin-top:6px"></ul>
+      </div>
+      <div class="muted" id="oddHint" style="margin-top:6px"></div>
+      <div class="muted" style="margin-top:6px">이름 옆 ⇄ 를 누르면 파랑 → 빨강 → 관전 순서로 바뀌어요. 경기 중에는 지도에 모든 카드가 보입니다.</div>
+    </section>
+    <div class="feed" id="feed"></div>
+    <div class="chatbox">
+      <input id="chatIn" maxlength="100" placeholder="모든 학생에게 공지">
+      <button id="chatBtn">공지</button>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/rules.js"></script>
+<script src="/shared/maps.js"></script>
+<script src="/shared/looks.js"></script>
+<script src="/shared/render.js"></script>
+<script src="/teacher.js"></script>
+</body>
+</html>

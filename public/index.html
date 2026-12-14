@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>택틱스 게임</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="join" class="center">
+  <div class="panel wide">
+    <h1>⭐ 택틱스 게임</h1>
+    <div class="muted" id="joinSub">선생님이 알려준 방 코드와 내 이름을 입력하고, 내 캐릭터를 꾸며 보세요.</div>
+    <div class="joinrow" id="idFields">
+      <div><label for="code">방 코드</label><input id="code" inputmode="numeric" maxlength="4" placeholder="예: 4821" autocomplete="off"></div>
+      <div><label for="name">이름</label><input id="name" maxlength="10" placeholder="예: 김민준" autocomplete="off"></div>
+    </div>
+    <div class="dress">
+      <div class="preview">
+        <canvas id="pv" width="200" height="250"></canvas>
+        <button id="rand" class="ghost">🎲 아무거나</button>
+      </div>
+      <div class="parts" id="parts"></div>
+    </div>
+    <button id="joinBtn" class="big">입장하기</button>
+    <div id="joinErr" class="error"></div>
+  </div>
+</div>
+
+<div id="game" class="game hidden">
+  <div class="stage" id="stage">
+    <canvas id="cv"></canvas>
+    <div class="overlay"><div class="msg hidden" id="ovl"></div></div>
+    <div class="joy hidden" id="joy"><div class="knob" id="knob"></div></div>
+    <button class="atk hidden" id="atk">잡기!</button>
+  </div>
+  <div class="side">
+    <section class="topbar">
+      <div>
+        <div class="muted" id="phaseLabel">대기 중</div>
+        <div class="timer" id="timer">--:--</div>
+      </div>
+      <div class="score"><span class="t0" id="s0">0</span> : <span class="t1" id="s1">0</span></div>
+    </section>
+    <section>
+      <div class="topbar">
+        <h3 style="margin:0">나: <span id="meName"></span> · <span id="meTeam"></span></h3>
+        <button id="dressBtn" class="ghost" style="padding:5px 10px;font-size:13px">🎨 꾸미기</button>
+      </div>
+      <div class="card" id="card" title="눌러서 보기/가리기" style="margin-top:8px">
+        <div class="name" id="cardName">카드 대기 중</div>
+        <div class="desc" id="cardDesc">선생님이 게임을 시작하면 카드가 나와요.</div>
+        <div class="avoid" id="cardAvoid"></div>
+      </div>
+      <div class="muted" id="cardHint" style="margin-top:6px"></div>
+    </section>
+    <section>
+      <h3>우리 팀</h3>
+      <div id="mates" class="muted"></div>
+    </section>
+    <div class="feed" id="feed"></div>
+    <div class="chatbox">
+      <input id="chatIn" maxlength="100" placeholder="우리 팀에게만 보내는 메시지">
+      <button id="chatBtn">보내기</button>
+    </div>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/rules.js"></script>
+<script src="/shared/maps.js"></script>
+<script src="/shared/looks.js"></script>
+<script src="/shared/render.js"></script>
+<script src="/student.js"></script>
+</body>
+</html>
