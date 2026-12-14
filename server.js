@@ -15,7 +15,7 @@ const TICK_MS = 50;            // 1초에 20번 갱신
 const RADIUS = 14;             // 캐릭터 반지름
 const ATTACK_REACH = 14;       // 몸이 닿은 뒤 더 뻗을 수 있는 거리
 const ATTACK_COOLDOWN = 800;
-const SAFE_AFTER_FIGHT = 2000; // 대결 후 살아남은 사람의 보호 시간
+const SAFE_AFTER_FIGHT = 3000; // 대결 후 살아남은 사람의 보호 시간 (대결 장면을 보는 동안)
 const SPEC = 2;                // 관전·심판 자리
 
 const app = express();
@@ -172,6 +172,16 @@ function sendCard(room, p) {
   });
 }
 
+// 같은 팀 카드 + 우리 첩보원이 알아낸 상대 카드 (팀원에게만)
+function teamInfo(room, team) {
+  const cards = {};
+  for (const p of members(room, team)) if (p.card) cards[p.id] = p.card;
+  return { cards, exposed: (room.exposed && room.exposed[team]) || {} };
+}
+function sendTeam(room) {
+  for (const t of [0, 1]) io.to(room.code + ':t' + t).emit('team', teamInfo(room, t));
+}
+
 function setTeam(room, p, team) {
   const s = io.sockets.sockets.get(p.socketId);
   if (s) { s.leave(room.code + ':t' + p.team); s.join(room.code + ':t' + team); }
@@ -203,6 +213,7 @@ const members = (room, team) => [...room.players.values()].filter(p => p.team ==
 function startGame(room) {
   room.map = buildMap(room.settings.mapId, room.settings.mapSize);
   room.intel = { 0: [], 1: [], 2: [] };
+  room.exposed = { 0: {}, 1: {} };
   room.log = [];
   room.winner = null;
   room.result = null;
@@ -236,6 +247,7 @@ function startGame(room) {
   room.phaseEndsAt = Date.now() + (room.phase === 'strategy'
     ? room.settings.strategySec * 1000 : room.settings.durationMin * 60000);
   for (const p of room.players.values()) sendCard(room, p);
+  sendTeam(room);
   sendTeacherCards(room);
   sendLobby(room);
   addLog(room, room.phase === 'strategy' ? '🗣️ 작전 회의 시간입니다. 팀 채팅으로 작전을 세우세요!' : '🏁 경기 시작!');
@@ -252,6 +264,7 @@ function endGame(room, winner, reason) {
   room.winner = winner;
   room.result = { reason };
   const reveal = [...room.players.values()].filter(p => p.card).map(p => ({ id: p.id, card: p.card }));
+  room.reveal = reveal;
   io.to(room.code).emit('reveal', reveal);
   sendLobby(room);
   addLog(room, winner === null ? '🤝 무승부! ' + reason : `🏆 ${teamName(winner)} 승리! ${reason}`);
@@ -301,18 +314,31 @@ function attack(room, a) {
   if (r.defenderOut) { target.alive = false; outs.push(target); }
   for (const p of [a, target]) if (p.alive) p.safeUntil = now + SAFE_AFTER_FIGHT;
 
+  // 대결 장면: 두 사람에게 서로의 카드와 이유를 보여 줌 (선생님 화면에도)
+  const side = (p) => ({ id: p.id, name: p.name, team: p.team, card: p.card, out: !p.alive });
+  // 첩보원과 대결한 상대: 아웃되지 않고 카드가 첩보원 팀에게 공개됨
+  const exposed = r.exposeDefender ? target : r.exposeAttacker ? a : null;
+  if (exposed) room.exposed[1 - exposed.team][exposed.id] = exposed.card;
+  const duel = { a: side(a), d: side(target), exposed: exposed ? exposed.id : null, reason: Rules.explain(a.card, target.card) };
+  for (const p of [a, target]) if (p.socketId) io.to(p.socketId).emit('duel', duel);
+  io.to(room.code + ':teacher').emit('duel', duel);
+  // 모두에게: 누가 누구와 대결했고 누가 아웃됐는지 (카드는 빼고)
+  const pub = (p) => ({ id: p.id, name: p.name, team: p.team, out: !p.alive });
+  io.to(room.code).emit('fight', { a: pub(a), d: pub(target), exposed: duel.exposed });
+
   const outText = outs.length ? outs.map(p => p.name).join(', ') + ' 아웃' : '아무도 아웃되지 않음';
   addLog(room, `⚔️ ${a.name}(${teamName(a.team)})이(가) ${target.name}(${teamName(target.team)})을(를) 잡았습니다 → ${outText}`);
 
-  // 첩보원: 상대 계급을 우리 팀에게 알려줌
+  // 첩보원: 상대 계급을 우리 팀에게 알려줌 (지도에서도 그 상대 머리 위에 카드가 보임)
   for (const [spy, other] of [[a, target], [target, a]]) {
-    if (spy.card.type === 'spy') {
-      const info = `🕵️ 첩보원 ${spy.name}의 보고: ${other.name}의 계급은 [${Rules.cardName(other.card)}] 입니다.`;
+    if (spy.card.type === 'spy' && other.card.type !== 'spy') {
+      const info = `🕵️ 첩보원 ${spy.name}의 보고: ${other.name}의 계급은 [${Rules.cardName(other.card)}] 입니다. 이제 지도에서 ${other.name} 머리 위에 카드가 보여요.`;
       room.intel[spy.team].push(info);
       addLog(room, info, spy.team);
     }
   }
   for (const p of [a, target]) sendCard(room, p);
+  sendTeam(room);
   sendLobby(room);
 
   const kingOut = outs.find(p => p.card.type === 'king');
@@ -505,6 +531,7 @@ io.on('connection', (socket) => {
     room.phase = 'lobby';
     for (const p of room.players.values()) { p.card = null; p.alive = true; }
     room.intel = { 0: [], 1: [], 2: [] };
+    room.exposed = { 0: {}, 1: {} };
     room.chat = [];
     io.to(room.code).emit('reset');
     for (const p of room.players.values()) sendCard(room, p);
@@ -540,9 +567,11 @@ io.on('connection', (socket) => {
     socket.join(r.code); socket.join(r.code + ':t' + p.team);
     reply({ ok: true, token: p.token });
     sendCard(r, p);
+    if (p.team !== SPEC) socket.emit('team', teamInfo(r, p.team));
     sendLobby(r);
     socket.emit('log', r.log.filter(l => l.team === null || l.team === p.team));
     socket.emit('chatlog', r.chat.filter(c => c.team === null || c.team === p.team));
+    if (r.phase === 'ended' && r.reveal) socket.emit('reveal', r.reveal);
   });
 
   socket.on('student:look', (look) => {
@@ -575,11 +604,18 @@ io.on('connection', (socket) => {
     touch();
   });
 
-  // 능력 유형 고르기 (대기실에서, "학생이 직접 고르기" 모드일 때)
+  // 능력 유형 고르기 ("학생이 직접 고르기" 모드일 때)
+  // 대기실에서 미리 고르고, 카드를 받은 뒤 작전 회의 시간에 다시 바꿀 수 있음. 경기가 시작되면 고정.
   socket.on('student:type', (type) => {
-    if (!player || !room || !editable() || room.settings.abilityMode !== 'choose') return;
+    if (!player || !room || room.settings.abilityMode !== 'choose') return;
+    const inStrategy = room.phase === 'strategy' && player.team !== SPEC;
+    if (!editable() && !inStrategy) return;
     if (!Abilities.TYPES[type]) return;
     player.type = type;
+    if (inStrategy) { // 이미 경기장에 서 있으니 크기·무게·체력을 바로 적용
+      const A = Abilities.get(type);
+      player.r = A.radius; player.mass = A.mass; player.st = A.stamina; player.tired = false;
+    }
     sendLobby(room);
   });
 
@@ -592,6 +628,8 @@ io.on('connection', (socket) => {
     lastChat = now;
     text = String(text || '').trim().slice(0, 100);
     if (!text) return;
+    // 아웃된 학생은 경기 중 채팅 금지 (잡힌 상대의 카드를 알려 줄 수 없게)
+    if (!isTeacher && player && player.team !== SPEC && !player.alive && (room.phase === 'play' || room.phase === 'strategy')) return;
     let msg;
     if (isTeacher) msg = { from: '선생님', team: null, text, teacher: true };
     else if (player) msg = { from: player.name, team: player.team, text, out: !player.alive && player.team !== SPEC };

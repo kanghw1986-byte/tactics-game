@@ -261,7 +261,22 @@
     ctx.restore();
   }
 
-  // players: [{id,n,t,x,y,fx,fy,a,s,ty,j,st,tr}], opts: {meId, cards, cardName, looks, types, charScale}
+  // 카드 그림(SVG)을 캔버스용 이미지로 (한 번 만들어 두고 계속 씀)
+  const cardImgs = {};
+  function cardImage(card) {
+    if (!window.Cards || !card) return null;
+    const key = card.type + (card.stars || '');
+    let im = cardImgs[key];
+    if (!im) {
+      im = new Image();
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(Cards.svg(card));
+      cardImgs[key] = im;
+    }
+    return im.complete && im.naturalWidth ? im : null;
+  }
+
+  // players: [{id,n,t,x,y,fx,fy,a,s,ty,j,st,tr}], opts: {meId, cards, cardName, looks, types, charScale, heads}
+  // heads: {id: card} 머리 위에 카드 그림을 띄울 사람 (같은 팀원, 첩보원이 알아낸 상대)
   function drawPlayers(ctx, players, opts = {}) {
     const k0 = opts.charScale || 1;
     const sorted = players.slice().sort((a, b) => (a.a !== b.a ? (a.a ? 1 : -1) : a.y - b.y));
@@ -288,6 +303,17 @@
       ctx.beginPath(); ctx.roundRect(p.x - tw / 2, ty - th / 2, tw, th, 8 * k0);
       ctx.fillStyle = TEAM_COLOR[p.t]; ctx.fill();
       ctx.fillStyle = '#fff'; ctx.fillText(text, p.x, ty + 1);
+      // 머리 위 카드 그림
+      const head = opts.heads && opts.heads[p.id];
+      const im = head && cardImage(head);
+      if (im) {
+        const cw = 30 * k0, ch = 42 * k0, cx = p.x - cw / 2, cy = ty - th / 2 - ch - 3 * k0;
+        ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(cx + 2 * k0, cy + 3 * k0, cw, ch);
+        ctx.drawImage(im, cx, cy, cw, ch);
+        if (head.seen) { // 첩보원이 알아낸 상대 카드 표시
+          ctx.font = `bold ${Math.round(14 * k0)}px sans-serif`; ctx.fillText('🕵️', cx + cw, cy + 4 * k0);
+        }
+      }
       let below = p.y + 24 * k;
       // 내 체력 막대
       if (p.id === opts.meId && p.a && typeof p.st === 'number') {
@@ -365,5 +391,5 @@
     return out;
   }
 
-  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, lobbyPositions, Smoother };
+  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, lobbyPositions, Smoother, cardImage };
 })();

@@ -82,6 +82,21 @@ const fail = (e) => { console.error('실패:', e.message || e); srv.kill(); proc
   teacher.emit('teacher:start'); await wait(300);
   assert.ok(a.state.players.every(p => p.ty === 'normal'), '같게 모드에서는 모두 보통');
 
+  // 작전 회의 시간: 카드를 본 뒤 능력을 바꿀 수 있고, 경기가 시작되면 고정
+  teacher.emit('teacher:end'); await wait(200);
+  teacher.emit('teacher:settings', { abilityMode: 'choose', strategySec: 30 }); await wait(200);
+  teacher.emit('teacher:start'); await wait(300);
+  assert.strictEqual(room.phase, 'strategy');
+  assert.ok(a.me.card, '작전 회의 때 이미 카드가 있음');
+  a.emit('student:type', 'jumper'); await wait(300);
+  assert.strictEqual(room.players.find(p => p.name === '스프린터').type, 'jumper', '작전 회의 때 능력 바꾸기');
+  teacher.emit('teacher:skipStrategy'); await wait(400);
+  assert.strictEqual(room.phase, 'play');
+  assert.strictEqual(me().ty, 'jumper', '바꾼 능력으로 경기 시작');
+  a.emit('student:type', 'guard'); await wait(300);
+  assert.strictEqual(me().ty, 'jumper', '경기 중에는 능력을 바꿀 수 없음');
+  console.log('작전 회의 때 능력 바꾸기 확인');
+
   console.log('능력 테스트 통과');
   srv.kill(); process.exit(0);
 })().catch(fail);

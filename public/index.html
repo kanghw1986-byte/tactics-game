@@ -36,6 +36,10 @@
     <button class="mbtn run hidden" id="runBtn">달리기</button>
     <button class="mbtn jump hidden" id="jumpBtn">점프</button>
     <button class="atk hidden" id="atk">잡기!</button>
+    <div class="kfeed" id="kfeed"></div>
+    <div class="bench hidden" id="bench"></div>
+    <button class="revealBtn hidden" id="revealBtn">🃏 모든 카드 보기</button>
+    <div class="gallery hidden" id="gallery"></div>
   </div>
   <div class="side">
     <section class="topbar">
@@ -44,6 +48,7 @@
         <div class="timer" id="timer">--:--</div>
       </div>
       <div class="score"><span class="t0" id="s0">0</span> : <span class="t1" id="s1">0</span></div>
+      <button id="musicBtn" class="ghost musicBtn" title="배경음악 켜기/끄기">🔇 음악</button>
     </section>
     <section>
       <div class="topbar">
@@ -51,9 +56,12 @@
         <button id="dressBtn" class="ghost" style="padding:5px 10px;font-size:13px">🎨 꾸미기</button>
       </div>
       <div class="card" id="card" title="눌러서 보기/가리기" style="margin-top:8px">
-        <div class="name" id="cardName">카드 대기 중</div>
-        <div class="desc" id="cardDesc">선생님이 게임을 시작하면 카드가 나와요.</div>
-        <div class="avoid" id="cardAvoid"></div>
+        <div class="cardimg hidden" id="cardImg"></div>
+        <div class="ctext">
+          <div class="name" id="cardName">카드 대기 중</div>
+          <div class="desc" id="cardDesc">선생님이 게임을 시작하면 카드가 나와요.</div>
+          <div class="avoid" id="cardAvoid"></div>
+        </div>
       </div>
       <div class="muted" id="cardHint" style="margin-top:6px"></div>
     </section>
@@ -82,6 +90,8 @@
 <script src="/shared/abilities.js"></script>
 <script src="/shared/props.js"></script>
 <script src="/shared/render.js"></script>
+<script src="/shared/cards.js"></script>
+<script src="/shared/music.js"></script>
 <script src="/student.js"></script>
 </body>
 </html>

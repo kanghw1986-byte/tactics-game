@@ -116,11 +116,23 @@
   });
 
   // ---------- 서버 메시지 ----------
-  socket.on('room', (r) => { room = r; updateUI(); });
+  let lastPhase = null;
+  socket.on('room', (r) => {
+    // 새 경기가 시작되면 지난 경기 기록 지우기
+    if (lastPhase && lastPhase !== r.phase && (r.phase === 'play' || r.phase === 'strategy') && (lastPhase === 'lobby' || lastPhase === 'ended')) clearMatch();
+    lastPhase = r.phase;
+    room = r; updateUI();
+  });
+  // 같은 팀 카드 + 우리 첩보원이 알아낸 상대 카드
+  let teamCards = {}, exposedCards = {}, known = {};
+  socket.on('team', (info) => { teamCards = info.cards || {}; exposedCards = info.exposed || {}; benchKey = '?'; updateUI(); });
+  socket.on('fight', (f) => setTimeout(() => addFight(f), 150));
   socket.on('you', (y) => { me = y; updateCard(); updateUI(); drawPreview(); });
   socket.on('state', (s) => { state = s; });
-  socket.on('reveal', (list) => { reveal = {}; for (const p of list) reveal[p.id] = p.card; });
-  socket.on('reset', () => { reveal = null; state = null; $('feed').innerHTML = ''; });
+  socket.on('reveal', (list) => { reveal = {}; for (const p of list) reveal[p.id] = p.card; updateUI(); });
+  socket.on('reset', () => { reveal = null; state = null; $('feed').innerHTML = ''; galleryDone = false; teamCards = {}; exposedCards = {}; clearMatch(); updateGallery(); });
+  let lastDuelAt = 0;
+  socket.on('duel', (d) => { if (!me) return; lastDuelAt = Date.now(); known[d.a.id] = d.a.card; known[d.d.id] = d.d.card; Cards.showDuel($('stage'), d, me.id); });
   socket.on('log', (items) => { for (const it of items) addEvent(it); });
   socket.on('event', addEvent);
   socket.on('chatlog', (items) => { for (const m of items) addChat(m); });
@@ -159,16 +171,17 @@
       $('cardName').textContent = '👀 관전·심판';
       $('cardDesc').textContent = '이번 경기는 쉬면서 전체 지도를 보며 경기를 지켜봐요. 다음 경기에는 선수로 뛰어요.';
       $('cardAvoid').textContent = '메시지는 선생님에게만 전달돼요.';
-      el.className = 'card'; hadCard = false;
+      el.className = 'card'; hadCard = false; setCardImg(null);
       return;
     }
     if (!card) {
       $('cardName').textContent = '카드 대기 중';
       $('cardDesc').textContent = '선생님이 게임을 시작하면 카드가 나와요.';
       $('cardAvoid').textContent = '';
-      el.className = 'card'; hadCard = false;
+      el.className = 'card'; hadCard = false; setCardImg(null);
       return;
     }
+    setCardImg(card);
     if (!hadCard) { el.classList.add('hide'); hadCard = true; }
     const info = Rules.cardInfo(card);
     $('cardName').textContent = info.name;
@@ -178,6 +191,41 @@
     el.classList.toggle('out', !me.alive);
   }
   $('card').onclick = () => { if (me && me.card) $('card').classList.toggle('hide'); };
+  let imgKey = '';
+  function setCardImg(card) {
+    const key = card ? JSON.stringify(card) : '';
+    if (key === imgKey) return;
+    imgKey = key;
+    const box = $('cardImg');
+    box.classList.toggle('hidden', !card);
+    $('card').classList.toggle('withimg', !!card);
+    box.innerHTML = card ? '<div class="front">' + Cards.svg(card) + '</div><div class="backside">' + Cards.back() + '</div>' : '';
+  }
+
+  // ---------- 경기 끝: 모든 카드 크게 공개 ----------
+  let galleryDone = false, galleryTimer = null;
+  function openGallery() {
+    if (!room || room.phase !== 'ended' || !reveal) return;
+    Cards.gallery($('gallery'), {
+      players: room.players, cards: reveal, winner: room.winner, reason: room.result && room.result.reason, meId: me && me.id,
+      onClose: () => { $('gallery').classList.add('hidden'); $('revealBtn').classList.remove('hidden'); },
+    });
+    $('gallery').classList.remove('hidden'); $('revealBtn').classList.add('hidden');
+  }
+  $('revealBtn').onclick = openGallery;
+  function updateGallery() {
+    const ended = room && room.phase === 'ended' && reveal;
+    if (!ended) {
+      galleryDone = false; clearTimeout(galleryTimer);
+      $('gallery').classList.add('hidden'); $('revealBtn').classList.add('hidden');
+      return;
+    }
+    if (!galleryDone) {
+      galleryDone = true;
+      // 마지막 대결 장면을 먼저 보여 주고 나서 공개
+      galleryTimer = setTimeout(openGallery, Math.max(600, lastDuelAt + 3600 - Date.now()));
+    }
+  }
 
   // ---------- 내 능력 ----------
   function abilityHTML(id) {
@@ -207,7 +255,17 @@
     } else {
       now.appendChild(abilityHTML(type));
     }
-    if (mode === 'choose' && editable) {
+    const canPick = mode === 'choose' && (editable || room.phase === 'strategy');
+    if (mode === 'choose' && room.phase === 'strategy') {
+      const tip = document.createElement('div'); tip.className = 'picktip';
+      tip.textContent = '🃏 내 카드에 맞는 능력을 골라요! 경기가 시작되면 바꿀 수 없어요.';
+      pick.appendChild(tip);
+    } else if (mode === 'choose' && room.phase === 'lobby') {
+      const tip = document.createElement('div'); tip.className = 'picktip muted';
+      tip.textContent = '카드를 받은 뒤 작전 회의 시간에 다시 바꿀 수 있어요.';
+      pick.appendChild(tip);
+    }
+    if (canPick) {
       for (const id of Abilities.CHOOSABLE) {
         const A = Abilities.get(id);
         const btn = document.createElement('button');
@@ -241,29 +299,33 @@
     $('meName').textContent = me.name;
     $('meTeam').textContent = TEAM[me.team];
     $('meTeam').className = 't' + me.team;
-    $('chatIn').placeholder = spec ? '선생님에게 보내는 메시지' : TEAM[me.team] + '에게만 보내는 메시지';
+    const muted = !spec && !me.alive && (room.phase === 'play' || room.phase === 'strategy');
+    $('chatIn').disabled = muted; $('chatBtn').disabled = muted;
+    $('chatIn').placeholder = muted ? '🤐 아웃되어서 경기가 끝날 때까지 채팅할 수 없어요' : spec ? '선생님에게 보내는 메시지' : TEAM[me.team] + '에게만 보내는 메시지';
     $('dressBtn').classList.toggle('hidden', room.phase !== 'lobby' && room.phase !== 'ended');
     const mates = room.players.filter(p => p.team === me.team);
     $('mates').innerHTML = '';
     for (const p of mates) {
-      const span = document.createElement('span');
+      const span = document.createElement('span'); span.className = 'mate';
       const dead = !p.alive && room.phase !== 'lobby' && !spec;
-      span.textContent = p.name + (dead ? '(아웃)' : '');
-      if (dead) span.style.textDecoration = 'line-through';
+      if (dead) span.classList.add('dead');
+      const c = teamCards[p.id];
+      if (c && room.phase !== 'lobby') { const ic = document.createElement('i'); ic.innerHTML = Cards.svg(c); span.appendChild(ic); }
+      span.appendChild(document.createTextNode(p.name + (p.id === me.id ? '(나)' : '') + (dead ? '(아웃)' : '')));
       $('mates').appendChild(span);
-      $('mates').appendChild(document.createTextNode('  '));
     }
     const labels = { lobby: '대기 중', strategy: '작전 회의', play: '경기 중', ended: '경기 종료' };
     $('phaseLabel').textContent = labels[room.phase];
     updateAbility(spec);
+    updateGallery();
 
     const o = $('ovl');
     let html = null;
     if (room.phase === 'lobby') html = spec
       ? '👀 이번 경기는 관전·심판이에요<small>전체 지도를 보며 경기를 지켜봐요.</small>'
       : `${TEAM[me.team]}으로 들어왔어요!<small>선생님이 시작하면 카드가 배분돼요. (현재 ${room.players.length}명 접속)<br>🎨 꾸미기 버튼으로 캐릭터를 바꿀 수 있어요.</small>`;
-    else if (room.phase === 'strategy') html = spec ? null : '🗣️ 작전 회의 시간<small>카드를 확인하고 팀 채팅으로 작전을 세우세요.<br>상대 팀은 우리 채팅을 볼 수 없어요.</small>';
-    else if (room.phase === 'play' && !me.alive && !spec) html = '아웃되었어요 😢<small>전체 지도를 볼 수 있어요. 팀 채팅으로 우리 팀을 도와주세요.</small>';
+    else if (room.phase === 'strategy') html = spec ? null : '🗣️ 작전 회의 시간<small>카드를 확인하고 팀 채팅으로 작전을 세우세요.<br>' + (room.settings.abilityMode === 'choose' ? '내 카드에 맞는 <b>능력</b>도 지금 골라요! ' : '') + '상대 팀은 우리 채팅을 볼 수 없어요.</small>';
+    else if (room.phase === 'play' && !me.alive && !spec) html = '아웃되었어요 😢<small>전체 지도를 볼 수 있어요. 아웃된 사람은 경기가 끝날 때까지 <b>채팅할 수 없어요.</b> 조용히 응원해 주세요!</small>';
     else if (room.phase === 'ended') {
       const w = room.winner;
       html = (w === null ? '🤝 무승부!' : `🏆 ${TEAM[w]} 승리!`) + `<small>${room.result ? room.result.reason : ''}<br>지도에 모든 카드가 공개되었어요.</small>`;
@@ -279,6 +341,123 @@
     $('atk').textContent = me.card && me.card.type === 'mine' ? '공격 불가' : '잡기!';
   }
 
+  // ---------- 머리 위 카드 · 대결 소식 · 퇴장 장면 · 벤치 ----------
+  function headCards() {
+    const h = {};
+    if (!me || me.team === SPEC) return h;
+    for (const id in teamCards) if (id !== me.id) h[id] = teamCards[id]; // 내 카드는 옆 친구가 볼 수 있어서 지도에 안 띄움
+    for (const id in exposedCards) h[id] = { ...exposedCards[id], seen: true };
+    return h;
+  }
+  const cardFor = (id) => teamCards[id] || exposedCards[id] || known[id] || null;
+  const prevAlive = {}, exits = {};
+  let benchKey = '';
+  function clearMatch() {
+    known = {}; reveal = null; // 지난 경기 카드 공개 지우기
+    for (const k in prevAlive) delete prevAlive[k];
+    for (const k in exits) delete exits[k];
+    $('kfeed').innerHTML = ''; benchKey = '?';
+  }
+  function trackExits(players) {
+    const now = performance.now();
+    for (const p of players) {
+      if (prevAlive[p.id] === true && !p.a) exits[p.id] = { t0: now, x: p.x, y: p.y, t: p.t };
+      prevAlive[p.id] = p.a;
+    }
+  }
+  // 아웃 장면: 상대 팀은 그 자리에서 "아웃!" 하고 사라지고, 우리 팀은 카드를 들고 화면 아래로 빠져나감
+  function drawExits(looks, k, v) {
+    const now = performance.now();
+    const mateExits = [];
+    for (const id in exits) {
+      const e = exits[id];
+      const mate = me && e.t === me.team;
+      const u = (now - e.t0) / (mate ? 2000 : 1100);
+      if (u >= 1) { e.done = true; continue; }
+      if (mate) { mateExits.push([id, e, u]); continue; }
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - u);
+      Render.drawCharacter(ctx, e.x, e.y - u * 24, looks[id], { team: e.t, scale: k });
+      ctx.globalAlpha = Math.min(1, 2.2 - u * 2);
+      ctx.font = `900 ${Math.round(20 * k)}px sans-serif`; ctx.textAlign = 'center';
+      ctx.lineWidth = 4 * k; ctx.strokeStyle = '#000'; ctx.strokeText('💥 아웃!', e.x, e.y - 62 * k - u * 30 * k);
+      ctx.fillStyle = '#ff5252'; ctx.fillText('💥 아웃!', e.x, e.y - 62 * k - u * 30 * k);
+      ctx.restore();
+    }
+    if (!mateExits.length) return;
+    ctx.save();
+    ctx.setTransform(v.dpr, 0, 0, v.dpr, 0, 0);
+    for (const [id, e, u] of mateExits) {
+      // 화면 밖에서 아웃돼도 보이도록 화면 가장자리 안쪽에서 시작
+      const sx = Math.min(v.w - 50, Math.max(50, v.w / 2 + (e.x - v.cx) * v.zoom));
+      const sy = Math.min(v.h - 40, Math.max(150, v.h / 2 + (e.y - v.cy) * v.zoom));
+      const hop = u < 0.25 ? Math.sin(u / 0.25 * Math.PI) * 34 : 0;          // 깡충 뛰고
+      const fall = u < 0.25 ? 0 : Math.pow((u - 0.25) / 0.75, 2);            // 화면 아래로 쑥
+      const x = sx + (v.w / 2 - sx) * fall * 0.6, y = sy - hop + (v.h + 90 - sy) * fall;
+      Render.drawCharacter(ctx, x, y, looks[id], { team: e.t, scale: 1.4 });
+      const c = teamCards[id], im = c && Render.cardImage(c);
+      if (im) {
+        const cw = 46, ch = 64;
+        ctx.save(); ctx.translate(x, y - 120); ctx.rotate(Math.sin(u * 12) * 0.08);
+        ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(-cw / 2 + 3, 4, cw, ch);
+        ctx.drawImage(im, -cw / 2, 0, cw, ch); ctx.restore();
+      }
+      ctx.font = '900 18px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 4; ctx.strokeStyle = '#000';
+      ctx.strokeText('아웃!', x, y - 128); ctx.fillStyle = '#ff5252'; ctx.fillText('아웃!', x, y - 128);
+    }
+    ctx.restore();
+  }
+  // 벤치: 아웃된 우리 팀과 그 카드 (우리 팀에 지금 없는 카드)
+  function updateBench(playing) {
+    let list = [];
+    if (playing && me && me.team !== SPEC) {
+      list = room.players.filter(p => p.team === me.team && !p.alive && teamCards[p.id] && (!exits[p.id] || exits[p.id].done));
+    }
+    const key = list.map(p => p.id).join(',');
+    if (key === benchKey) return;
+    benchKey = key;
+    const b = $('bench');
+    b.classList.toggle('hidden', !list.length);
+    b.innerHTML = '<div class="btitle">🪑 아웃된 우리 팀</div>';
+    for (const p of list) {
+      const tile = document.createElement('div'); tile.className = 'btile';
+      const c = document.createElement('div'); c.className = 'bcard'; c.innerHTML = Cards.svg(teamCards[p.id]);
+      const n = document.createElement('span'); n.textContent = p.name + (p.id === me.id ? '(나)' : '');
+      tile.append(c, n); b.appendChild(tile);
+    }
+  }
+  // 대결 소식판: 누가 누구와 대결했고 누가 아웃됐는지 (카드는 내가 알 수 있는 것만)
+  function addFight(f) {
+    if (!room || room.phase === 'lobby') return;
+    const box = $('kfeed');
+    const row = document.createElement('div'); row.className = 'krow';
+    const side = (p) => {
+      const el = document.createElement('div');
+      el.className = 'kp' + (p.out ? ' out' : '') + (f.exposed === p.id ? ' seen' : '') + (me && p.id === me.id ? ' me' : '');
+      const c = cardFor(p.id);
+      const cd = document.createElement('div'); cd.className = 'kc'; cd.innerHTML = c ? Cards.svg(c) : Cards.back();
+      const n = document.createElement('span'); n.className = 't' + p.team; n.textContent = p.name;
+      el.append(cd, n);
+      return el;
+    };
+    const vs = document.createElement('div'); vs.className = 'kvs'; vs.textContent = '⚔️';
+    const res = document.createElement('div'); res.className = 'kres';
+    const outs = [f.a, f.d].filter(p => p.out).map(p => p.name);
+    const seen = f.exposed ? [f.a, f.d].find(p => p.id === f.exposed) : null;
+    res.textContent = (outs.length ? outs.join(', ') + ' 아웃' : '') + (seen ? (outs.length ? ' · ' : '') + seen.name + ' 카드 들킴 🕵️' : '');
+    row.append(side(f.a), vs, side(f.d), res);
+    box.prepend(row);
+    while (box.children.length > 4) box.lastChild.remove();
+    setTimeout(() => { row.classList.add('bye'); setTimeout(() => row.remove(), 400); }, 9000);
+  }
+
+
+  // ---------- 배경음악 ----------
+  function setMusicBtn() { $('musicBtn').textContent = Music.isOn() ? '🔊 음악' : '🔇 음악'; $('musicBtn').classList.toggle('on', Music.isOn()); }
+  Music.init('student', false);
+  setMusicBtn();
+  $('musicBtn').onclick = () => { Music.toggle(); setMusicBtn(); if (room) Music.update(room.phase, state ? state.timeLeft : null); };
+  setInterval(() => { if (room) Music.update(room.phase, state ? state.timeLeft : null); }, 250);
   // ---------- 그리기 (카메라) ----------
   const cv = $('cv'), ctx = cv.getContext('2d');
   let view = { dpr: 1, w: 1, h: 1 };
@@ -327,7 +506,13 @@
     const cards = {};
     if (reveal) Object.assign(cards, reveal); // 내 계급은 지도에 표시하지 않음 (옆 친구가 볼 수 있어서)
     const charScale = follow ? 1 : Math.min(4, Math.max(1, 0.6 / zoom));
-    Render.drawPlayers(ctx, players, { meId: me.id, cards, cardName: Rules.cardName, looks, types, charScale });
+    const playing = room.phase === 'play' || room.phase === 'strategy';
+    if (playing) trackExits(players);
+    // 경기 중에는 아웃된 사람은 경기장에서 빠짐 (끝나면 다시 보여서 카드 공개)
+    const shown = playing ? players.filter(p => p.a) : players;
+    Render.drawPlayers(ctx, shown, { meId: me.id, cards, cardName: Rules.cardName, looks, types, charScale, heads: playing ? headCards() : null });
+    drawExits(looks, charScale, { dpr, w, h, zoom, cx, cy });
+    updateBench(playing);
     showJump(mine);
 
     // 미니맵 (내 위치와 우리 팀만 표시)

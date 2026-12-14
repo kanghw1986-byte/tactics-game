@@ -31,6 +31,10 @@ const fail = (e) => { console.error('실패:', e.message || e); srv.kill(); proc
     assert.ok(res.ok, '입장 실패: ' + JSON.stringify(res));
     s.me = null; s.state = null; s.leak = false;
     s.on('you', y => { s.me = y; });
+    s.duels = []; s.fights = []; s.team = null;
+    s.on('duel', d => s.duels.push(d));
+    s.on('fight', f => s.fights.push(f));
+    s.on('team', info => { s.team = info; });
     s.on('state', st => { s.state = st; if (st.players.some(p => 'card' in p)) s.leak = true; });
     studs.push(s);
   }
@@ -58,7 +62,19 @@ const fail = (e) => { console.error('실패:', e.message || e); srv.kill(); proc
 
   // 모두 가장 가까운 상대를 향해 달려가서 잡기 시도
   const deadline = Date.now() + 40000;
+  let chatChecked = false;
   while (!ended && Date.now() < deadline) {
+    // 아웃된 학생은 경기 중 채팅 금지 (첫 아웃이 나오면 한 번 확인)
+    const outStud = !chatChecked && playersOnly.find(s => s.me && !s.me.alive);
+    const mateStud = outStud && playersOnly.find(s => s !== outStud && s.me.team === outStud.me.team);
+    if (outStud && mateStud) {
+      chatChecked = true;
+      const got = []; const h = m => got.push(m);
+      mateStud.on('chat', h);
+      outStud.emit('chat', '상대는 ☆8이야'); await wait(300);
+      mateStud.off('chat', h);
+      if (!ended) { assert.strictEqual(got.length, 0, '아웃된 학생의 채팅은 전달되지 않아야 함'); console.log('아웃된 학생 채팅 막힘 확인'); }
+    }
     for (const s of playersOnly) {
       if (!s.state || !s.me) continue;
       const mine = s.state.players.find(p => p.id === s.me.id);
@@ -81,6 +97,24 @@ const fail = (e) => { console.error('실패:', e.message || e); srv.kill(); proc
   console.log('대결 기록:\n  ' + fights.join('\n  '));
   assert.ok(fights.length > 0, '대결이 한 번도 일어나지 않음');
   assert.ok(!studs.some(s => s.leak), '학생에게 다른 사람 카드가 새어 나감');
+  // 대결 장면: 대결한 두 사람만 받고, 이유가 들어 있어야 함
+  for (const s of studs) for (const d of s.duels) {
+    assert.ok(d.a.id === s.me.id || d.d.id === s.me.id, '대결하지 않은 학생에게 대결 카드가 보임');
+    assert.ok(d.reason && d.a.card && d.d.card, '대결 장면에 카드와 이유가 있어야 함');
+  }
+  assert.strictEqual(specs[0].duels.length, 0, '관전자는 대결 장면을 받지 않음');
+  const got = studs.reduce((n, s) => n + s.duels.length, 0);
+  assert.strictEqual(got, fights.length * 2, '대결마다 두 사람 모두 장면을 받아야 함');
+  // 같은 팀 카드: 우리 팀 카드만, 상대 카드는 첩보원이 알아낸 것만
+  for (const s of playersOnly) {
+    const mates = playersOnly.filter(o => o.me.team === s.me.team).map(o => o.me.id).sort();
+    assert.deepStrictEqual(Object.keys(s.team.cards).sort(), mates, '같은 팀 카드는 팀원 전부 + 우리 팀만');
+    for (const id of Object.keys(s.team.exposed)) assert.ok(!mates.includes(id), '노출 카드는 상대 팀만');
+  }
+  assert.ok(!specs[0].team || Object.keys(specs[0].team.cards).length === 0, '관전자는 팀 카드를 받지 않음');
+  for (const s of studs) assert.strictEqual(s.fights.length, fights.length, '대결 소식은 모두에게');
+  assert.ok(studs.every(s => s.fights.every(f => !f.a.card && !f.d.card)), '대결 소식에는 카드가 없어야 함');
+  console.log('대결 장면 ' + got + '번 전달, 예: ' + studs.flatMap(s => s.duels)[0].reason);
   console.log(ended ? '경기 종료: ' + (ended.result && ended.result.reason) : '40초 안에 경기가 끝나지 않음 (대결은 정상 작동)');
   console.log('시뮬레이션 테스트 통과');
   srv.kill(); process.exit(0);

@@ -61,7 +61,29 @@
   socket.on('room', (r) => { room = r; updateUI(); });
   socket.on('cards', (c) => { cards = c; updateUI(); });
   socket.on('state', (s) => { state = s; });
-  socket.on('reset', () => { cards = {}; state = null; });
+  socket.on('reset', () => { cards = {}; state = null; galleryDone = false; });
+  let lastDuelAt = 0;
+  socket.on('duel', (d) => { lastDuelAt = Date.now(); Cards.duelToast($('toasts'), d); });
+
+  // 경기 끝: 모든 카드 크게 보기
+  let galleryDone = false, galleryTimer = null;
+  function openGallery() {
+    if (!room || room.phase !== 'ended') return;
+    Cards.gallery($('gallery'), {
+      players: room.players, cards, winner: room.winner, reason: room.result && room.result.reason,
+      onClose: () => { $('gallery').classList.add('hidden'); $('revealBtn').classList.remove('hidden'); },
+    });
+    $('gallery').classList.remove('hidden'); $('revealBtn').classList.add('hidden');
+  }
+  $('revealBtn').onclick = openGallery;
+  function updateGallery() {
+    if (!room || room.phase !== 'ended') {
+      galleryDone = false; clearTimeout(galleryTimer);
+      $('gallery').classList.add('hidden'); $('revealBtn').classList.add('hidden');
+      return;
+    }
+    if (!galleryDone) { galleryDone = true; galleryTimer = setTimeout(openGallery, Math.max(600, lastDuelAt + 3000 - Date.now())); }
+  }
   socket.on('toast', (t) => alert(t));
   socket.on('log', (items) => items.forEach(addEvent));
   socket.on('event', addEvent);
@@ -160,6 +182,7 @@
       ? `팀 인원이 ${n0} : ${n1}로 달라요. 그대로 해도 시간 종료 때는 "살아남은 비율"로 공정하게 비교해요. 똑같이 맞추려면 한 명을 관전·심판으로 보내세요.`
       : '';
 
+    updateGallery();
     const o = $('ovl');
     if (room.phase === 'lobby') {
       o.innerHTML = `학생들이 들어오는 중… (${room.players.length}명)<small>모두 들어오면 [카드 나눠주고 시작]을 누르세요.</small>`;
@@ -205,4 +228,10 @@
   }
   $('chatBtn').onclick = sendChat;
   $('chatIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+  // ---------- 배경음악 (교실 스피커용, 기본 켜짐) ----------
+  function setMusicBtn() { $('musicBtn').textContent = Music.isOn() ? '🔊 음악' : '🔇 음악'; $('musicBtn').classList.toggle('on', Music.isOn()); }
+  Music.init('teacher', true);
+  setMusicBtn();
+  $('musicBtn').onclick = () => { Music.toggle(); setMusicBtn(); if (room) Music.update(room.phase, state ? state.timeLeft : null); };
+  setInterval(() => { if (room) Music.update(room.phase, state ? state.timeLeft : null); }, 250);
 })();
