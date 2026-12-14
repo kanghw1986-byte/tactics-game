@@ -92,6 +92,17 @@ input, select {
 .atk { position: absolute; right: 22px; bottom: 30px; width: 96px; height: 96px; border-radius: 50%; font-size: 20px; background: #e0413a; box-shadow: 0 6px 0 #9b231e; }
 .atk:active { transform: translateY(3px); box-shadow: 0 3px 0 #9b231e; }
 .atk.no { background: #666; box-shadow: 0 6px 0 #444; }
+.mbtn { position: absolute; width: 70px; height: 70px; border-radius: 50%; font-size: 15px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.mbtn.jump { right: 132px; bottom: 26px; background: #20a35a; box-shadow: 0 5px 0 #146b3b; }
+.mbtn.run { right: 40px; bottom: 140px; background: #f39c12; box-shadow: 0 5px 0 #a86a0a; }
+.mbtn.on { transform: translateY(3px); box-shadow: none; filter: brightness(1.15); }
+.pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+.pick button { padding: 6px 4px; font-size: 13px; background: #394357; border: 2px solid transparent; }
+.pick button.sel { border-color: #ffd54f; background: #4a556c; }
+.abil { display: flex; gap: 8px; align-items: flex-start; }
+.abil .ic { font-size: 26px; line-height: 1; }
+.abil b { font-size: 15px; }
+.abil div { font-size: 13px; color: #c5cee0; line-height: 1.4; }
 
 /* 대기실 명단 */
 .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }

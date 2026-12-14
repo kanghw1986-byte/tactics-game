@@ -37,6 +37,9 @@
     <input id="durationMin" type="number" min="1" max="40" value="15">
     <label for="strategySec">작전 회의 시간 (초, 0이면 바로 시작)</label>
     <input id="strategySec" type="number" min="0" max="600" value="120">
+    <label for="abilityMode">캐릭터 능력</label>
+    <select id="abilityMode"></select>
+    <label class="check"><input type="checkbox" id="bodyBlock" checked> 몸으로 길 막기 (캐릭터끼리 통과할 수 없음)</label>
     <label class="check"><input type="checkbox" id="backOnly"> 등 뒤에서만 잡을 수 있음 (어려움)</label>
     <button id="createBtn" class="big">방 만들기</button>
   </div>
@@ -78,7 +81,9 @@
         <div><label>장소 크기</label><select id="s_mapSize"></select></div>
         <div><label>경기 시간(분)</label><input id="s_durationMin" type="number" min="1" max="40"></div>
         <div><label>작전 회의(초)</label><input id="s_strategySec" type="number" min="0" max="600"></div>
+        <div><label>캐릭터 능력</label><select id="s_abilityMode"></select></div>
       </div>
+      <label class="check"><input type="checkbox" id="s_bodyBlock"> 몸으로 길 막기</label>
       <label class="check"><input type="checkbox" id="s_backOnly"> 등 뒤에서만 잡을 수 있음</label>
     </section>
     <section>
@@ -110,6 +115,8 @@
 <script src="/shared/rules.js"></script>
 <script src="/shared/maps.js"></script>
 <script src="/shared/looks.js"></script>
+<script src="/shared/abilities.js"></script>
+<script src="/shared/props.js"></script>
 <script src="/shared/render.js"></script>
 <script src="/teacher.js"></script>
 </body>

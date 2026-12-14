@@ -179,6 +179,57 @@
   }
   $('card').onclick = () => { if (me && me.card) $('card').classList.toggle('hide'); };
 
+  // ---------- 내 능력 ----------
+  function abilityHTML(id) {
+    const A = Abilities.get(id);
+    const div = document.createElement('div'); div.className = 'abil';
+    const ic = document.createElement('span'); ic.className = 'ic'; ic.textContent = A.icon;
+    const box = document.createElement('span');
+    const b = document.createElement('b'); b.textContent = A.name;
+    const d = document.createElement('div'); d.textContent = A.desc;
+    box.append(b, d); div.append(ic, box);
+    return div;
+  }
+  function updateAbility(spec) {
+    $('abilityBox').classList.toggle('hidden', spec);
+    if (spec) return;
+    const mode = room.settings.abilityMode;
+    const mine = room.players.find(p => p.id === me.id);
+    const type = (mine && mine.type) || 'normal';
+    const editable = room.phase === 'lobby' || room.phase === 'ended';
+    const now = $('abilityNow'); now.innerHTML = '';
+    const pick = $('abilityPick'); pick.innerHTML = '';
+    if (mode === 'same') {
+      now.appendChild(abilityHTML('normal'));
+      now.lastChild.lastChild.lastChild.textContent = '이번 경기는 모두 같은 능력이에요.';
+    } else if (mode === 'random' && editable) {
+      now.textContent = '🎲 경기가 시작되면 능력이 무작위로 정해져요.';
+    } else {
+      now.appendChild(abilityHTML(type));
+    }
+    if (mode === 'choose' && editable) {
+      for (const id of Abilities.CHOOSABLE) {
+        const A = Abilities.get(id);
+        const btn = document.createElement('button');
+        btn.textContent = A.icon + ' ' + A.name;
+        btn.title = A.desc;
+        if (id === type) btn.classList.add('sel');
+        btn.onclick = () => socket.emit('student:type', id);
+        pick.appendChild(btn);
+      }
+    }
+  }
+  let lastJumpText = '';
+  function showJump(mine) {
+    let text = '';
+    if (mine && mine.a && room.phase === 'play') {
+      const jump = mine.jc > 0 ? `점프 ${mine.jc.toFixed(1)}초 뒤` : '점프 준비됨 ✅';
+      const stam = mine.tr ? '😮‍💨 지쳤어요! 잠깐 걸으며 쉬세요' : `체력 ${mine.st}%`;
+      text = `${stam} · ${jump}`;
+    }
+    if (text !== lastJumpText) { $('jumpInfo').textContent = text; lastJumpText = text; }
+  }
+
   function fmt(sec) {
     const m = Math.floor(sec / 60), s = sec % 60;
     return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
@@ -204,6 +255,7 @@
     }
     const labels = { lobby: '대기 중', strategy: '작전 회의', play: '경기 중', ended: '경기 종료' };
     $('phaseLabel').textContent = labels[room.phase];
+    updateAbility(spec);
 
     const o = $('ovl');
     let html = null;
@@ -222,7 +274,7 @@
 
     const canAtk = room.phase === 'play' && me.alive && me.card && Rules.canAttack(me.card);
     const showCtl = touch && !spec;
-    $('joy').classList.toggle('hidden', !showCtl); $('atk').classList.toggle('hidden', !showCtl);
+    for (const id of ['joy', 'atk', 'jumpBtn', 'runBtn']) $(id).classList.toggle('hidden', !showCtl);
     $('atk').classList.toggle('no', !canAtk);
     $('atk').textContent = me.card && me.card.type === 'mine' ? '공격 불가' : '잡기!';
   }
@@ -238,8 +290,8 @@
     requestAnimationFrame(frame);
     if (!room || !me) return;
     const map = Maps.buildMap(room.settings.mapId, room.settings.mapSize);
-    const looks = {};
-    for (const p of room.players) looks[p.id] = p.look;
+    const looks = {}, types = {};
+    for (const p of room.players) { looks[p.id] = p.look; types[p.id] = p.type; }
 
     let players, mine = null;
     if (state && room.phase !== 'lobby') {
@@ -275,7 +327,8 @@
     const cards = {};
     if (reveal) Object.assign(cards, reveal); // 내 계급은 지도에 표시하지 않음 (옆 친구가 볼 수 있어서)
     const charScale = follow ? 1 : Math.min(4, Math.max(1, 0.6 / zoom));
-    Render.drawPlayers(ctx, players, { meId: me.id, cards, cardName: Rules.cardName, looks, charScale });
+    Render.drawPlayers(ctx, players, { meId: me.id, cards, cardName: Rules.cardName, looks, types, charScale });
+    showJump(mine);
 
     // 미니맵 (내 위치와 우리 팀만 표시)
     if (follow && map.W > VIEW) {
@@ -291,40 +344,44 @@
   requestAnimationFrame(frame);
 
   // ---------- 조작 ----------
+  // 이동: I(위) J(왼쪽) K(아래) L(오른쪽) 또는 방향키 · 달리기: Shift · 점프: 스페이스바 · 잡기: S
   const keys = new Set();
-  let joyVec = { x: 0, y: 0 };
+  let joyVec = { x: 0, y: 0 }, runBtn = false;
   const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
+  const MOVE_KEYS = ['KeyI', 'KeyJ', 'KeyK', 'KeyL', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
   window.addEventListener('keydown', (e) => {
     if (typing() || !joined || editing) return;
-    if (e.code === 'Space' || e.code === 'KeyJ') { e.preventDefault(); socket.emit('student:attack'); return; }
-    keys.add(e.code);
-    if (e.code.startsWith('Arrow')) e.preventDefault();
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) socket.emit('student:jump'); return; }
+    if (e.code === 'KeyS') { e.preventDefault(); if (!e.repeat) socket.emit('student:attack'); return; }
+    if (MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('blur', () => { keys.clear(); runBtn = false; });
 
   function inputVec() {
     let x = 0, y = 0;
-    if (keys.has('ArrowLeft') || keys.has('KeyA')) x -= 1;
-    if (keys.has('ArrowRight') || keys.has('KeyD')) x += 1;
-    if (keys.has('ArrowUp') || keys.has('KeyW')) y -= 1;
-    if (keys.has('ArrowDown') || keys.has('KeyS')) y += 1;
-    if (x || y) { const l = Math.hypot(x, y); return { x: x / l, y: y / l }; }
-    return joyVec;
+    if (keys.has('KeyJ') || keys.has('ArrowLeft')) x -= 1;
+    if (keys.has('KeyL') || keys.has('ArrowRight')) x += 1;
+    if (keys.has('KeyI') || keys.has('ArrowUp')) y -= 1;
+    if (keys.has('KeyK') || keys.has('ArrowDown')) y += 1;
+    const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || runBtn;
+    if (x || y) { const l = Math.hypot(x, y); return { x: x / l, y: y / l, run }; }
+    return { x: joyVec.x, y: joyVec.y, run };
   }
   let lastSent = '';
   setInterval(() => {
     if (!joined) return;
     const v = inputVec();
-    const key = v.x.toFixed(2) + ',' + v.y.toFixed(2);
+    const key = v.x.toFixed(2) + ',' + v.y.toFixed(2) + ',' + v.run;
     if (key !== lastSent) { socket.emit('student:input', v); lastSent = key; }
   }, 50);
 
-  // 터치 기기: 가상 조이스틱 + 잡기 버튼
+  // 터치 기기: 가상 조이스틱 + 달리기·점프·잡기 버튼
   const touch = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
-  $('cardHint').textContent = touch
-    ? '카드를 누르면 보이고, 다시 누르면 가려져요. 왼쪽 원으로 움직이고 잡기 버튼으로 잡아요.'
-    : '카드를 누르면 보이고/가려져요. 이동: 방향키 또는 WASD · 잡기: 스페이스바';
+  $('cardHint').innerHTML = (touch
+    ? '카드를 누르면 보이고, 다시 누르면 가려져요.<br>왼쪽 원: 이동 · 달리기 버튼(누르고 있기) · 점프 · 잡기<br>키보드: '
+    : '카드를 누르면 보이고/가려져요.<br>') +
+    '<b>이동</b> I·J·K·L(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> S';
   const joy = $('joy'), knob = $('knob');
   let joyId = null;
   function joyMove(e) {
@@ -340,7 +397,11 @@
   const joyEnd = (e) => { if (e.pointerId !== joyId) return; joyId = null; joyVec = { x: 0, y: 0 }; knob.style.transform = ''; };
   joy.addEventListener('pointerup', joyEnd); joy.addEventListener('pointercancel', joyEnd);
   $('atk').addEventListener('pointerdown', (e) => { e.preventDefault(); socket.emit('student:attack'); });
-
+  $('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); socket.emit('student:jump'); });
+  const rb = $('runBtn');
+  rb.addEventListener('pointerdown', (e) => { e.preventDefault(); rb.setPointerCapture(e.pointerId); runBtn = true; rb.classList.add('on'); });
+  const runEnd = () => { runBtn = false; rb.classList.remove('on'); };
+  rb.addEventListener('pointerup', runEnd); rb.addEventListener('pointercancel', runEnd);
   // ---------- 채팅 ----------
   function sendChat() {
     const t = $('chatIn').value.trim();

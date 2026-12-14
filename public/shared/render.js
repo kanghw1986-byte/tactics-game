@@ -55,35 +55,63 @@
   }
   function label(ctx, s) {
     if (!s.label) return;
+    // 그림을 가리지 않도록 물체 아래쪽에 작게
     const cx = s.shape === 'circle' ? s.x : s.x + s.w / 2;
-    const cy = s.shape === 'circle' ? s.y + s.r + 12 : s.y + s.h / 2;
-    ctx.font = 'bold 15px sans-serif';
+    const cy = s.shape === 'circle' ? s.y + s.r + 10 : s.y + s.h + 10;
+    ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)';
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.6)';
     ctx.strokeText(s.label, cx, cy);
     ctx.fillStyle = '#fff'; ctx.fillText(s.label, cx, cy);
   }
+  function bounds(s) {
+    if (s.shape === 'circle') return [s.x - s.r, s.y - s.r, s.x + s.r, s.y + s.r];
+    if (s.shape === 'rect') return [s.x, s.y, s.x + s.w, s.y + s.h];
+    return null;
+  }
+  // 지금 화면에 보이는 영역 (화면 밖 물체는 그리지 않아 느린 크롬북에서도 부드럽게)
+  function viewRect(ctx) {
+    try {
+      const inv = ctx.getTransform().inverse();
+      const a = inv.transformPoint(new DOMPoint(0, 0));
+      const b = inv.transformPoint(new DOMPoint(ctx.canvas.width, ctx.canvas.height));
+      return [Math.min(a.x, b.x) - 80, Math.min(a.y, b.y) - 80, Math.max(a.x, b.x) + 80, Math.max(a.y, b.y) + 80];
+    } catch (e) { return null; }
+  }
 
   function drawMap(ctx, map, opts = {}) {
+    const v = viewRect(ctx);
+    const seen = (s) => { const b = bounds(s); return !v || !b || (b[2] > v[0] && b[0] < v[2] && b[3] > v[1] && b[1] < v[3]); };
     ctx.fillStyle = map.ground; ctx.fillRect(0, 0, map.W, map.H);
     // 잔디/바닥 무늬
     ctx.fillStyle = 'rgba(255,255,255,.035)';
     for (let x = 0; x < map.W; x += 160) ctx.fillRect(x, 0, 80, map.H);
     ctx.fillStyle = 'rgba(45,108,223,.14)'; ctx.fillRect(0, 0, map.zone, map.H);
     ctx.fillStyle = 'rgba(224,65,58,.14)'; ctx.fillRect(map.W - map.zone, 0, map.zone, map.H);
-    for (const d of map.deco) drawShape(ctx, d);
-    for (const o of map.obstacles) { // 그림자
-      ctx.save(); ctx.translate(0, 5); ctx.globalAlpha = 0.25;
+    const deco = map.deco.filter(seen), obs = map.obstacles.filter(seen);
+    for (const d of deco) if (!(window.Props && Props.drawDeco(ctx, d))) drawShape(ctx, d);
+    for (const o of obs) { // 그림자
+      ctx.save(); ctx.translate(4, 6); ctx.globalAlpha = 0.22;
       shapePath(ctx, o); ctx.fillStyle = '#000'; ctx.fill(); ctx.restore();
     }
-    for (const o of map.obstacles) drawShape(ctx, o);
+    if (window.Props) Props.drawAll(ctx, obs, map);
+    else for (const o of obs) drawShape(ctx, o);
+    // 낮은 장애물(점프로 넘을 수 있음)은 점선 테두리
+    ctx.save(); ctx.setLineDash([6, 5]); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+    for (const o of obs) if (o.low) {
+      const b = bounds(o);
+      ctx.beginPath();
+      if (o.shape === 'circle') ctx.arc(o.x, o.y, o.r + 3, 0, Math.PI * 2);
+      else ctx.rect(b[0] - 3, b[1] - 3, b[2] - b[0] + 6, b[3] - b[1] + 6);
+      ctx.stroke();
+    }
+    ctx.restore();
     if (opts.labels !== false) {
-      for (const d of map.deco) label(ctx, d);
-      for (const o of map.obstacles) label(ctx, o);
+      for (const d of deco) label(ctx, d);
+      for (const o of obs) label(ctx, o);
     }
     ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, map.W, map.H);
   }
-
   const thumbs = {};
   function mapThumb(map, w) {
     const key = map.id + ':' + map.W + ':' + w;
@@ -124,6 +152,7 @@
     ctx.beginPath(); ctx.ellipse(0, 14, 17, 6.5, 0, 0, Math.PI * 2);
     ctx.strokeStyle = team; ctx.lineWidth = 3.5; ctx.stroke();
     if (o.me) { ctx.beginPath(); ctx.ellipse(0, 14, 22, 9, 0, 0, Math.PI * 2); ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 2.5; ctx.stroke(); }
+    if (o.lift) ctx.translate(0, -o.lift);
 
     // 뒤쪽 소품
     if (look.acc === 6) { // 날개
@@ -232,41 +261,56 @@
     ctx.restore();
   }
 
-  // players: [{id,n,t,x,y,fx,fy,a,s}], opts: {meId, cards, cardName, looks, charScale}
+  // players: [{id,n,t,x,y,fx,fy,a,s,ty,j,st,tr}], opts: {meId, cards, cardName, looks, types, charScale}
   function drawPlayers(ctx, players, opts = {}) {
-    const k = opts.charScale || 1;
+    const k0 = opts.charScale || 1;
     const sorted = players.slice().sort((a, b) => (a.a !== b.a ? (a.a ? 1 : -1) : a.y - b.y));
     for (const p of sorted) {
       const look = opts.looks && opts.looks[p.id];
+      const type = p.ty || (opts.types && opts.types[p.id]) || 'normal';
+      const A = window.Abilities ? Abilities.get(type) : { radius: 14 };
+      const k = k0 * (A.radius / 14);       // 몸 크기에 맞춰 캐릭터 크기 조절
+      const lift = p.j ? 16 : 0;            // 점프 중이면 공중에 떠 보이게
       if (p.s && p.a) {
         ctx.beginPath(); ctx.arc(p.x, p.y, 24 * k, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
       }
-      drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: p.a, me: p.id === opts.meId, scale: k });
+      drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: p.a, me: p.id === opts.meId, scale: k, lift });
 
-      // 이름표 (팀 색)
       ctx.save();
       ctx.globalAlpha = p.a ? 1 : 0.5;
-      ctx.font = `bold ${Math.round(13 * k)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const text = p.a ? p.n : p.n + ' (아웃)';
-      const tw = ctx.measureText(text).width + 10 * k, th = 18 * k, ty = p.y - 40 * k;
-      ctx.beginPath(); ctx.roundRect(p.x - tw / 2, ty - th / 2, tw, th, 8 * k);
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      // 이름표 (팀 색) + 능력 아이콘
+      ctx.font = `bold ${Math.round(13 * k0)}px sans-serif`;
+      const icon = type !== 'normal' && A.icon ? A.icon + ' ' : '';
+      const text = icon + (p.a ? p.n : p.n + ' (아웃)');
+      const tw = ctx.measureText(text).width + 10 * k0, th = 18 * k0, ty = p.y - 40 * k - lift * k;
+      ctx.beginPath(); ctx.roundRect(p.x - tw / 2, ty - th / 2, tw, th, 8 * k0);
       ctx.fillStyle = TEAM_COLOR[p.t]; ctx.fill();
       ctx.fillStyle = '#fff'; ctx.fillText(text, p.x, ty + 1);
+      let below = p.y + 24 * k;
+      // 내 체력 막대
+      if (p.id === opts.meId && p.a && typeof p.st === 'number') {
+        const bw = 34 * k0, bh = 5 * k0, bx = p.x - bw / 2, by = below - 2 * k0;
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+        const blink = p.tr && Math.floor(Date.now() / 250) % 2;
+        ctx.fillStyle = p.tr ? (blink ? '#ff5252' : '#b71c1c') : p.st > 50 ? '#4caf50' : p.st > 25 ? '#ffc107' : '#ff7043';
+        ctx.fillRect(bx, by, bw * Math.max(0, Math.min(100, p.st)) / 100, bh);
+        below += 8 * k0;
+      }
       const card = opts.cards && opts.cards[p.id];
       if (card) {
         const c = opts.cardName(card);
-        ctx.font = `bold ${Math.round(12 * k)}px sans-serif`;
-        const w = ctx.measureText(c).width + 8 * k, cy = p.y + 26 * k;
+        ctx.font = `bold ${Math.round(12 * k0)}px sans-serif`;
+        const w = ctx.measureText(c).width + 8 * k0, cy = below + 4 * k0;
         ctx.fillStyle = card.type === 'king' ? '#ffd54f' : 'rgba(0,0,0,.75)';
-        ctx.beginPath(); ctx.roundRect(p.x - w / 2, cy - 8 * k, w, 16 * k, 4 * k); ctx.fill();
+        ctx.beginPath(); ctx.roundRect(p.x - w / 2, cy - 8 * k0, w, 16 * k0, 4 * k0); ctx.fill();
         ctx.fillStyle = card.type === 'king' ? '#000' : '#fff';
         ctx.fillText(c, p.x, cy + 1);
       }
       ctx.restore();
     }
   }
-
   // 미니맵: 우리 팀만 표시
   function drawMinimap(ctx, map, x, y, w, players, meId, myTeam) {
     const th = mapThumb(map, w), sc = w / map.W, h = th.height;

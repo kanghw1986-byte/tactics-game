@@ -7,8 +7,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const W = 1200, H = 800;
 
-  const trees = (list) => list.map(([x, y]) => ({ shape: 'circle', x, y, r: 26, color: '#3f7d3a', label: '' }));
-  const cones = (list) => list.map(([x, y]) => ({ shape: 'circle', x, y, r: 10, color: '#f07a1a', label: '' }));
+  const trees = (list) => list.map(([x, y]) => ({ shape: 'circle', x, y, r: 26, color: '#3f7d3a', label: '', kind: 'tree' }));
+  const cones = (list) => list.map(([x, y]) => ({ shape: 'circle', x, y, r: 10, color: '#f07a1a', label: '', kind: 'cone' }));
 
   const MAPS = {
     playground: {
@@ -102,8 +102,8 @@
   // 넓어진 공간에 더 놓을 장애물 (장소마다 다름)
   const EXTRAS = {
     playground: [
-      { shape: 'circle', r: 26, color: '#3f7d3a', label: '' },
-      { shape: 'circle', r: 30, color: '#2f6b2b', label: '' },
+      { shape: 'circle', r: 26, color: '#3f7d3a', label: '', kind: 'tree' },
+      { shape: 'circle', r: 30, color: '#2f6b2b', label: '', kind: 'tree' },
       { shape: 'circle', r: 18, color: '#333', label: '타이어' },
       { shape: 'rect', w: 120, h: 26, color: '#6c4f2c', label: '벤치' },
       { shape: 'rect', w: 90, h: 90, color: '#6aa84f', label: '화단' },
@@ -114,11 +114,11 @@
       { shape: 'rect', w: 80, h: 80, color: '#7f8c8d', label: '기둥' },
       { shape: 'circle', r: 30, color: '#e67e22', label: '공바구니' },
       { shape: 'rect', w: 160, h: 40, color: '#6c4f2c', label: '평균대' },
-      { shape: 'circle', r: 11, color: '#f07a1a', label: '' },
+      { shape: 'circle', r: 11, color: '#f07a1a', label: '', kind: 'cone' },
     ],
     soccer: [
-      { shape: 'circle', r: 10, color: '#f07a1a', label: '' },
-      { shape: 'circle', r: 10, color: '#f0d21a', label: '' },
+      { shape: 'circle', r: 10, color: '#f07a1a', label: '', kind: 'cone' },
+      { shape: 'circle', r: 10, color: '#f0d21a', label: '', kind: 'cone' },
       { shape: 'circle', r: 18, color: '#d35400', label: '더미' },
       { shape: 'rect', w: 140, h: 30, color: '#34495e', label: '벤치' },
       { shape: 'rect', w: 18, h: 120, color: '#eeeeee', label: '허들' },
@@ -127,7 +127,7 @@
       { shape: 'circle', r: 28, color: '#f1c40f', label: '공바구니' },
       { shape: 'rect', w: 40, h: 40, color: '#95a5a6', label: '' },
       { shape: 'rect', w: 200, h: 30, color: '#34495e', label: '벤치' },
-      { shape: 'circle', r: 11, color: '#f07a1a', label: '' },
+      { shape: 'circle', r: 11, color: '#f07a1a', label: '', kind: 'cone' },
       { shape: 'rect', w: 60, h: 60, color: '#7f8c8d', label: '의자' },
     ],
   };
@@ -173,6 +173,7 @@
     return n;
   }
 
+  const LOW = new Set(['벤치', '허들', '평균대', '뜀틀', '타이어', '화단', '의자']);
   const cache = {};
   function buildMap(mapId, sizeId) {
     const key = mapId + ':' + sizeId;
@@ -222,6 +223,8 @@
         if (clear(bbox(o), 70)) obs.push(o);
       }
     }
+    // 낮은 장애물: 점프로 넘을 수 있음
+    for (const o of obs) o.low = LOW.has(o.label) || o.kind === 'cone';
     map.obstacles = obs;
     cache[key] = map;
     return map;

@@ -2,7 +2,7 @@
   const $ = (id) => document.getElementById(id);
   const socket = io();
   const TEAM = ['파랑 팀', '빨강 팀', '관전·심판'];
-  const FIELDS = ['maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly'];
+  const FIELDS = ['maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly', 'bodyBlock', 'abilityMode'];
 
   let room = null, state = null, cards = {}, session = null;
   const smoother = Render.Smoother();
@@ -20,6 +20,12 @@
     }
   }
   $('mapSize').value = 'large';
+  for (const sel of [$('abilityMode'), $('s_abilityMode')]) {
+    for (const [id, name] of Object.entries(Abilities.MODES)) {
+      const o = document.createElement('option'); o.value = id; o.textContent = name; sel.appendChild(o);
+    }
+  }
+  $('abilityMode').value = 'choose';
 
   const readSettings = (prefix) => {
     const s = {};
@@ -130,7 +136,8 @@
         if (!p.connected) li.classList.add('off');
         if (t !== 2 && !p.alive && room.phase !== 'lobby') li.classList.add('dead');
         const name = document.createElement('span');
-        name.textContent = p.name + (p.connected ? '' : ' (접속 끊김)');
+        const tp = p.type && p.type !== 'normal' && room.settings.abilityMode !== 'same' ? Abilities.get(p.type).icon + ' ' : '';
+        name.textContent = tp + p.name + (p.connected ? '' : ' (접속 끊김)');
         li.appendChild(name);
         const right = document.createElement('span');
         if (cards[p.id] && room.phase !== 'lobby') {
@@ -175,8 +182,8 @@
     if (key !== sizedFor) { scale = Render.fitCanvas(cv, map); sizedFor = key; }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     Render.drawMap(ctx, map);
-    const looks = {};
-    for (const p of room.players) looks[p.id] = p.look;
+    const looks = {}, types = {};
+    for (const p of room.players) { looks[p.id] = p.look; types[p.id] = p.type; }
     const charScale = Math.min(4, Math.max(1, 0.75 * (window.devicePixelRatio || 1) / scale));
     let players;
     if (state && room.phase !== 'lobby') {
@@ -187,7 +194,7 @@
       $('timer').textContent = '--:--';
       players = Render.lobbyPositions(map, room.players);
     }
-    Render.drawPlayers(ctx, players, { cards: room.phase === 'lobby' ? {} : cards, cardName: Rules.cardName, looks, charScale });
+    Render.drawPlayers(ctx, players, { cards: room.phase === 'lobby' ? {} : cards, cardName: Rules.cardName, looks, types, charScale });
   }
   requestAnimationFrame(frame);
 

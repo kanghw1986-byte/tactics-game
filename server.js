@@ -7,13 +7,13 @@ const express = require('express');
 const { Server } = require('socket.io');
 const Rules = require('./public/shared/rules.js');
 const Looks = require('./public/shared/looks.js');
+const Abilities = require('./public/shared/abilities.js');
 const { MAPS, SIZES, buildMap } = require('./public/shared/maps.js');
 
 const PORT = process.env.PORT || 3000;
 const TICK_MS = 50;            // 1초에 20번 갱신
-const SPEED = 210;             // 이동 속도 (px/초)
 const RADIUS = 14;             // 캐릭터 반지름
-const ATTACK_RANGE = RADIUS * 2 + 14;
+const ATTACK_REACH = 14;       // 몸이 닿은 뒤 더 뻗을 수 있는 거리
 const ATTACK_COOLDOWN = 800;
 const SAFE_AFTER_FIGHT = 2000; // 대결 후 살아남은 사람의 보호 시간
 const SPEC = 2;                // 관전·심판 자리
@@ -45,7 +45,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const teamName = t => (t === 0 ? '파랑 팀' : t === 1 ? '빨강 팀' : '관전·심판');
 
 function cleanSettings(s = {}, prev = {}) {
-  const base = { maxPlayers: 30, mapId: 'playground', mapSize: 'large', durationMin: 15, strategySec: 120, backOnly: false, ...prev };
+  const base = { maxPlayers: 30, mapId: 'playground', mapSize: 'large', durationMin: 15, strategySec: 120, backOnly: false, bodyBlock: true, abilityMode: 'choose', ...prev };
   return {
     maxPlayers: clamp(parseInt(s.maxPlayers ?? base.maxPlayers, 10) || 30, 2, 60),
     mapId: MAPS[s.mapId] ? s.mapId : base.mapId,
@@ -53,16 +53,21 @@ function cleanSettings(s = {}, prev = {}) {
     durationMin: clamp(parseInt(s.durationMin ?? base.durationMin, 10) || 15, 1, 40),
     strategySec: clamp(parseInt(s.strategySec ?? base.strategySec, 10) || 0, 0, 600),
     backOnly: s.backOnly !== undefined ? !!s.backOnly : base.backOnly,
+    bodyBlock: s.bodyBlock !== undefined ? !!s.bodyBlock : base.bodyBlock,
+    abilityMode: Abilities.MODES[s.abilityMode] ? s.abilityMode : base.abilityMode,
   };
 }
 
 // ---------- 충돌 처리 ----------
-function pushOut(p, map) {
+// skipLow: 점프 중에는 낮은 장애물(벤치, 콘, 허들 등)을 무시
+function pushOut(p, map, skipLow = false) {
+  const R = p.r || RADIUS;
   for (let iter = 0; iter < 3; iter++) {
     for (const o of map.obstacles) {
+      if (skipLow && o.low) continue;
       if (o.shape === 'circle') {
         const dx = p.x - o.x, dy = p.y - o.y;
-        const d = Math.hypot(dx, dy), min = o.r + RADIUS;
+        const d = Math.hypot(dx, dy), min = o.r + R;
         if (d < min) {
           const nx = d ? dx / d : 1, ny = d ? dy / d : 0;
           p.x = o.x + nx * min; p.y = o.y + ny * min;
@@ -70,23 +75,62 @@ function pushOut(p, map) {
       } else {
         const cx = clamp(p.x, o.x, o.x + o.w), cy = clamp(p.y, o.y, o.y + o.h);
         const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
-        if (d < RADIUS) {
+        if (d < R) {
           if (d > 0) {
-            p.x = cx + (dx / d) * RADIUS; p.y = cy + (dy / d) * RADIUS;
+            p.x = cx + (dx / d) * R; p.y = cy + (dy / d) * R;
           } else { // 중심이 사각형 안에 들어간 경우: 가장 가까운 변으로 밀어냄
             const left = p.x - o.x, right = o.x + o.w - p.x, top = p.y - o.y, bottom = o.y + o.h - p.y;
             const m = Math.min(left, right, top, bottom);
-            if (m === left) p.x = o.x - RADIUS; else if (m === right) p.x = o.x + o.w + RADIUS;
-            else if (m === top) p.y = o.y - RADIUS; else p.y = o.y + o.h + RADIUS;
+            if (m === left) p.x = o.x - R; else if (m === right) p.x = o.x + o.w + R;
+            else if (m === top) p.y = o.y - R; else p.y = o.y + o.h + R;
           }
         }
       }
     }
-    p.x = clamp(p.x, RADIUS, map.W - RADIUS);
-    p.y = clamp(p.y, RADIUS, map.H - RADIUS);
+    p.x = clamp(p.x, R, map.W - R);
+    p.y = clamp(p.y, R, map.H - R);
   }
 }
 
+function insideLow(p, map) {
+  const R = p.r || RADIUS;
+  return map.obstacles.some(o => o.low && (o.shape === 'circle'
+    ? Math.hypot(p.x - o.x, p.y - o.y) < o.r + R
+    : p.x > o.x - R && p.x < o.x + o.w + R && p.y > o.y - R && p.y < o.y + o.h + R));
+}
+
+// 몸으로 길 막기: 살아 있는 캐릭터끼리는 겹치지 않음.
+// 가만히 서 있는 사람은 밀리지 않음. 단, 덩치가 2배 이상 큰 사람(수비수)은 작은 사람을 밀 수 있음
+function separatePlayers(room) {
+  const list = [...room.players.values()].filter(p => p.alive && p.team !== SPEC && p.card && !p.jumping);
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        const min = a.r + b.r;
+        let dx = b.x - a.x, dy = b.y - a.y;
+        let d = Math.hypot(dx, dy);
+        if (d >= min) continue;
+        if (d < 0.01) { dx = 1; dy = 0; d = 1; } // 완전히 겹친 경우
+        const nx = dx / d, ny = dy / d, overlap = min - Math.min(d, min);
+        let sa, sb; // 각자 밀려나는 비율
+        if (a.moving && b.moving) { sa = b.mass / (a.mass + b.mass); sb = 1 - sa; }
+        else if (a.moving !== b.moving) {
+          const mover = a.moving ? a : b, stander = a.moving ? b : a;
+          let sm = 1; // 움직이는 사람이 전부 비켜 감
+          if (mover.mass >= stander.mass * 2) sm = stander.mass / (mover.mass + stander.mass);
+          sa = a === mover ? sm : 1 - sm; sb = 1 - sa;
+        } else { sa = sb = 0.5; }
+        a.x -= nx * overlap * sa; a.y -= ny * overlap * sa;
+        b.x += nx * overlap * sb; b.y += ny * overlap * sb;
+        pushOut(a, room.map); pushOut(b, room.map);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
 function blocked(x, y, obstacles, pad) {
   return obstacles.some(o => {
     if (o.shape === 'circle') return Math.hypot(x - o.x, y - o.y) < o.r + pad;
@@ -109,7 +153,7 @@ function spawnPoint(team, map, taken) {
 // ---------- 방 정보 보내기 ----------
 function playerList(room) {
   return [...room.players.values()].map(p => ({
-    id: p.id, name: p.name, team: p.team, connected: p.connected, alive: p.alive, look: p.look,
+    id: p.id, name: p.name, team: p.team, connected: p.connected, alive: p.alive, look: p.look, type: p.type,
   }));
 }
 
@@ -173,8 +217,17 @@ function startGame(room) {
       taken.push(pos);
       p.x = pos.x; p.y = pos.y;
       p.fx = team === 0 ? 1 : -1; p.fy = 0;
-      p.input = { x: 0, y: 0 };
+      p.input = { x: 0, y: 0, run: false };
       p.lastAttack = 0; p.safeUntil = 0;
+      // 능력 정하기
+      const mode = room.settings.abilityMode;
+      if (mode === 'same') p.type = 'normal';
+      else if (mode === 'random') p.type = Abilities.CHOOSABLE[Math.floor(Math.random() * Abilities.CHOOSABLE.length)];
+      else if (!Abilities.TYPES[p.type]) p.type = 'normal';
+      const A = Abilities.get(p.type);
+      p.r = A.radius; p.mass = A.mass;
+      p.st = A.stamina; p.tired = false;
+      p.jumping = false; p.jumpReady = 0;
     });
   }
   for (const p of members(room, SPEC)) { p.card = null; p.alive = false; }
@@ -225,14 +278,14 @@ function judgeBySurvivors(room, prefix) {
 
 function attack(room, a) {
   const now = Date.now();
-  if (room.phase !== 'play' || !a.alive || !a.card || !Rules.canAttack(a.card)) return;
+  if (room.phase !== 'play' || !a.alive || !a.card || !Rules.canAttack(a.card) || a.jumping) return;
   if (now - a.lastAttack < ATTACK_COOLDOWN) return;
   a.lastAttack = now;
   let target = null, best = Infinity;
   for (const d of room.players.values()) {
-    if (d.team === a.team || d.team === SPEC || !d.alive || d.safeUntil > now) continue;
+    if (d.team === a.team || d.team === SPEC || !d.alive || d.safeUntil > now || d.jumping) continue;
     const dist = Math.hypot(d.x - a.x, d.y - a.y);
-    if (dist > ATTACK_RANGE || dist >= best) continue;
+    if (dist > a.r + d.r + ATTACK_REACH || dist >= best) continue;
     if (room.settings.backOnly) {
       // 상대가 바라보는 방향의 반대쪽(등 뒤)에서만 잡을 수 있음
       const dot = (a.x - d.x) * d.fx + (a.y - d.y) * d.fy;
@@ -282,16 +335,41 @@ function tick(room, dt) {
 
   if (room.phase === 'play') {
     for (const p of room.players.values()) {
-      if (!p.alive || p.team === SPEC) continue;
+      if (!p.alive || p.team === SPEC || !p.card) continue;
+      const A = Abilities.get(p.type);
+      if (p.jumping) { // 점프 중: 정해진 방향으로 빠르게 날아감, 낮은 장애물은 넘어감
+        const v = A.jump / Abilities.JUMP_TIME;
+        p.x += p.jdx * v * dt; p.y += p.jdy * v * dt;
+        pushOut(p, room.map, true);
+        if (now >= p.jumpEnd) {
+          // 착지할 곳이 낮은 장애물 위라면 조금 더 날아가서 내려옴
+          if (insideLow(p, room.map) && now < p.jumpEnd + 300) continue;
+          p.jumping = false;
+          pushOut(p, room.map);
+        }
+        p.moving = true;
+        continue;
+      }
       const { x, y } = p.input;
       const len = Math.hypot(x, y);
-      if (len > 0.05) {
+      p.moving = len > 0.05;
+      const running = p.moving && p.input.run && !p.tired;
+      if (running) {
+        p.st -= A.drain * dt;
+        if (p.st <= 0) { p.st = 0; p.tired = true; }
+      } else {
+        p.st = Math.min(A.stamina, p.st + A.regen * dt);
+        if (p.tired && p.st >= A.stamina * Abilities.TIRED_UNTIL) p.tired = false;
+      }
+      if (p.moving) {
+        const speed = running ? A.run : A.walk * (p.tired ? Abilities.TIRED_SLOW : 1);
         const k = Math.min(1, len) / len;
-        p.x += x * k * SPEED * dt; p.y += y * k * SPEED * dt;
+        p.x += x * k * speed * dt; p.y += y * k * speed * dt;
         p.fx = x / len; p.fy = y / len;
         pushOut(p, room.map);
       }
     }
+    if (room.settings.bodyBlock) separatePlayers(room);
   }
   const state = {
     phase: room.phase,
@@ -299,6 +377,9 @@ function tick(room, dt) {
     players: [...room.players.values()].filter(p => p.team !== SPEC && p.card).map(p => ({
       id: p.id, n: p.name, t: p.team, x: Math.round(p.x), y: Math.round(p.y),
       fx: +p.fx.toFixed(2), fy: +p.fy.toFixed(2), a: p.alive, s: p.safeUntil > now,
+      ty: p.type, j: !!p.jumping, tr: !!p.tired,
+      st: Math.round((p.st || 0) / Abilities.get(p.type).stamina * 100),
+      jc: Math.max(0, Math.ceil(((p.jumpReady || 0) - now) / 100)) / 10,
     })),
     alive: [aliveCount(room, 0), aliveCount(room, 1)],
   };
@@ -446,6 +527,7 @@ io.on('connection', (socket) => {
       p = {
         id: newToken().slice(0, 8), token: newToken(), name, team: n0 <= n1 ? 0 : 1,
         card: null, alive: true, x: 0, y: 0, fx: 1, fy: 0, input: { x: 0, y: 0 }, lastAttack: 0, safeUntil: 0,
+        type: 'normal', r: RADIUS, mass: 1,
       };
       r.players.set(p.id, p);
     }
@@ -473,7 +555,32 @@ io.on('connection', (socket) => {
   socket.on('student:input', (v) => {
     if (!player || !v) return;
     const x = Number(v.x) || 0, y = Number(v.y) || 0;
-    player.input = { x: clamp(x, -1, 1), y: clamp(y, -1, 1) };
+    player.input = { x: clamp(x, -1, 1), y: clamp(y, -1, 1), run: !!v.run };
+  });
+
+  // 점프: 움직이는 방향(서 있으면 바라보는 방향)으로 짧게 뛰어오름
+  socket.on('student:jump', () => {
+    const p = player;
+    if (!p || !room || room.phase !== 'play' || !p.alive || !p.card || p.jumping) return;
+    const now = Date.now();
+    if (now < p.jumpReady || p.st < Abilities.JUMP_COST) return;
+    const A = Abilities.get(p.type);
+    const len = Math.hypot(p.input.x, p.input.y);
+    p.jdx = len > 0.05 ? p.input.x / len : p.fx;
+    p.jdy = len > 0.05 ? p.input.y / len : p.fy;
+    p.st -= Abilities.JUMP_COST;
+    p.jumping = true;
+    p.jumpEnd = now + Abilities.JUMP_TIME * 1000;
+    p.jumpReady = now + A.jumpCd * 1000;
+    touch();
+  });
+
+  // 능력 유형 고르기 (대기실에서, "학생이 직접 고르기" 모드일 때)
+  socket.on('student:type', (type) => {
+    if (!player || !room || !editable() || room.settings.abilityMode !== 'choose') return;
+    if (!Abilities.TYPES[type]) return;
+    player.type = type;
+    sendLobby(room);
   });
 
   socket.on('student:attack', () => { if (room && player) { touch(); attack(room, player); } });
