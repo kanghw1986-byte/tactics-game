@@ -241,3 +241,7 @@ input, select {
 /* 능력 고르기 안내 */
 .picktip { grid-column: 1 / -1; width: 100%; font-size: 13px; font-weight: 700; color: #ffd54f; margin-bottom: 4px; }
 .picktip.muted { color: #9aa4b8; font-weight: 400; }
+
+/* 선생님 화면 카드 숨기기 */
+.hidecards .toasts, .hidecards #feed .intel, .hidecards #feed .chat { display: none; }
+.hidecards #feed::before { content: '🙈 카드 숨기기 중: 팀 채팅과 첩보원 보고는 가려져요.'; display: block; color: #9aa4b8; font-size: 12px; padding: 4px 0; }

@@ -533,11 +533,11 @@
   const keys = new Set();
   let joyVec = { x: 0, y: 0 }, runBtn = false;
   const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
-  const MOVE_KEYS = ['KeyI', 'KeyJ', 'KeyK', 'KeyL', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+  const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
   window.addEventListener('keydown', (e) => {
     if (typing() || !joined || editing) return;
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) socket.emit('student:jump'); return; }
-    if (e.code === 'KeyS') { e.preventDefault(); if (!e.repeat) socket.emit('student:attack'); return; }
+    if (e.code === 'KeyJ') { e.preventDefault(); if (!e.repeat) socket.emit('student:attack'); return; }
     if (MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -545,10 +545,10 @@
 
   function inputVec() {
     let x = 0, y = 0;
-    if (keys.has('KeyJ') || keys.has('ArrowLeft')) x -= 1;
-    if (keys.has('KeyL') || keys.has('ArrowRight')) x += 1;
-    if (keys.has('KeyI') || keys.has('ArrowUp')) y -= 1;
-    if (keys.has('KeyK') || keys.has('ArrowDown')) y += 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) y -= 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) y += 1;
     const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || runBtn;
     if (x || y) { const l = Math.hypot(x, y); return { x: x / l, y: y / l, run }; }
     return { x: joyVec.x, y: joyVec.y, run };
@@ -566,7 +566,7 @@
   $('cardHint').innerHTML = (touch
     ? '카드를 누르면 보이고, 다시 누르면 가려져요.<br>왼쪽 원: 이동 · 달리기 버튼(누르고 있기) · 점프 · 잡기<br>키보드: '
     : '카드를 누르면 보이고/가려져요.<br>') +
-    '<b>이동</b> I·J·K·L(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> S';
+    '<b>이동</b> W·A·S·D(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> J';
   const joy = $('joy'), knob = $('knob');
   let joyId = null;
   function joyMove(e) {

@@ -58,6 +58,16 @@
     $('feed').innerHTML = '';
   });
 
+  // 카드 숨기기: 아웃된 학생들이 선생님 화면(TV)을 볼 때 카드가 보이지 않게
+  let hideCards = localStorage.getItem('tactics:hideCards') === '1';
+  function applyHide() {
+    document.body.classList.toggle('hidecards', hideCards);
+    $('hideBtn').textContent = hideCards ? '👁 카드 보이기' : '🙈 카드 숨기기';
+    $('hideBtn').classList.toggle('on', hideCards);
+  }
+  $('hideBtn').onclick = () => { hideCards = !hideCards; localStorage.setItem('tactics:hideCards', hideCards ? '1' : '0'); applyHide(); updateUI(); };
+  applyHide();
+
   socket.on('room', (r) => { room = r; updateUI(); });
   socket.on('cards', (c) => { cards = c; updateUI(); });
   socket.on('state', (s) => { state = s; });
@@ -101,7 +111,7 @@
   function addEvent(it) { addLine(it.team !== null ? 'intel' : 'ev', (it.team !== null ? `[${TEAM[it.team]}] ` : '') + it.text); }
   function addChat(m) {
     if (m.teacher) addLine('tch', '📢 선생님: ' + m.text);
-    else addLine('', `[${TEAM[m.team]}] ${m.from}${m.out ? '(아웃)' : ''}: ${m.text}`);
+    else addLine('chat', `[${TEAM[m.team]}] ${m.from}${m.out ? '(아웃)' : ''}: ${m.text}`);
   }
 
   for (const f of FIELDS) {
@@ -162,7 +172,7 @@
         name.textContent = tp + p.name + (p.connected ? '' : ' (접속 끊김)');
         li.appendChild(name);
         const right = document.createElement('span');
-        if (cards[p.id] && room.phase !== 'lobby') {
+        if (cards[p.id] && room.phase !== 'lobby' && !hideCards) {
           const chip = document.createElement('span'); chip.className = 'chip';
           chip.textContent = Rules.cardName(cards[p.id]); right.appendChild(chip);
         }
@@ -217,7 +227,7 @@
       $('timer').textContent = '--:--';
       players = Render.lobbyPositions(map, room.players);
     }
-    Render.drawPlayers(ctx, players, { cards: room.phase === 'lobby' ? {} : cards, cardName: Rules.cardName, looks, types, charScale });
+    Render.drawPlayers(ctx, players, { cards: room.phase === 'lobby' || hideCards ? {} : cards, cardName: Rules.cardName, looks, types, charScale });
   }
   requestAnimationFrame(frame);
 
