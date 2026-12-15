@@ -286,18 +286,39 @@
       const A = window.Abilities ? Abilities.get(type) : { radius: 14 };
       const k = k0 * (A.radius / 14);       // 몸 크기에 맞춰 캐릭터 크기 조절
       const lift = p.j ? 16 : 0;            // 점프 중이면 공중에 떠 보이게
+      // 숨기 스킬: 상대 팀 화면에서는 아주 흐릿하고 이름표가 없음 (같은 팀·선생님은 반투명)
+      const hidden = p.a && p.e === 'hide';
+      const enemyView = opts.myTeam !== undefined && opts.myTeam !== null && opts.myTeam !== 2 && p.t !== opts.myTeam;
+      if (hidden && enemyView) {
+        ctx.save(); ctx.globalAlpha = 0.13;
+        drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: true, scale: k, lift });
+        ctx.restore();
+        continue;
+      }
       if (p.s && p.a) {
         ctx.beginPath(); ctx.arc(p.x, p.y, 24 * k, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.setLineDash([5, 5]); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
       }
+      if (p.a && p.e === 'dash') { // 질주: 뒤로 바람 줄
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 2.5 * k; ctx.lineCap = 'round';
+        for (const off of [-8, 0, 8]) {
+          const sx = p.x - p.fx * 20 * k - p.fy * off * k, sy = p.y - p.fy * 20 * k + p.fx * off * k;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx - p.fx * 22 * k, sy - p.fy * 22 * k); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.save();
+      if (hidden) ctx.globalAlpha = 0.45;
       drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: p.a, me: p.id === opts.meId, scale: k, lift });
+      ctx.restore();
 
       ctx.save();
       ctx.globalAlpha = p.a ? 1 : 0.5;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      // 이름표 (팀 색) + 능력 아이콘
+      // 이름표 (팀 색) + 능력 아이콘 (스킬을 쓰는 중이면 스킬 아이콘)
       ctx.font = `bold ${Math.round(13 * k0)}px sans-serif`;
-      const icon = type !== 'normal' && A.icon ? A.icon + ' ' : '';
+      const sk = p.a && p.e && window.Abilities ? Object.values(Abilities.SKILLS).find(s => s.id === p.e) : null;
+      const icon = sk ? sk.icon + ' ' : type !== 'normal' && A.icon ? A.icon + ' ' : '';
       const text = icon + (p.a ? p.n : p.n + ' (아웃)');
       const tw = ctx.measureText(text).width + 10 * k0, th = 18 * k0, ty = p.y - 40 * k - lift * k;
       ctx.beginPath(); ctx.roundRect(p.x - tw / 2, ty - th / 2, tw, th, 8 * k0);
@@ -337,23 +358,94 @@
       ctx.restore();
     }
   }
-  // 미니맵: 우리 팀만 표시
-  function drawMinimap(ctx, map, x, y, w, players, meId, myTeam) {
+  // 미니맵: 우리 팀은 항상, 상대 팀은 레이더가 켜졌을 때(opts.enemies)나 추적 스킬(opts.track)일 때만
+  // 숨기 스킬을 쓴 상대는 미니맵에도 안 보임
+  function drawMinimap(ctx, map, x, y, w, players, meId, myTeam, opts = {}) {
     const th = mapThumb(map, w), sc = w / map.W, h = th.height;
     ctx.save();
     ctx.globalAlpha = 0.9;
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
     ctx.drawImage(th, x, y, w, h);
     ctx.globalAlpha = 1;
+    const z = opts.zone;
+    if (z) {
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.rect(x + z.x0 * sc, y + z.y0 * sc, (z.x1 - z.x0) * sc, (z.y1 - z.y0) * sc);
+      ctx.fillStyle = 'rgba(229,57,53,.35)'; ctx.fill('evenodd');
+      ctx.strokeStyle = '#ff5252'; ctx.lineWidth = 1.5; ctx.strokeRect(x + z.x0 * sc, y + z.y0 * sc, (z.x1 - z.x0) * sc, (z.y1 - z.y0) * sc);
+      ctx.restore();
+    }
+    const track = opts.track || null;
     for (const p of players) {
-      if (p.t !== myTeam && p.id !== meId) continue;
       if (!p.a) continue;
-      ctx.beginPath(); ctx.arc(x + p.x * sc, y + p.y * sc, p.id === meId ? 4.5 : 3, 0, Math.PI * 2);
+      const mine = p.t === myTeam || p.id === meId;
+      const tracked = track && track.has(p.id);
+      if (!mine && !(opts.enemies || tracked)) continue;
+      if (!mine && p.e === 'hide') continue;
+      const px = x + p.x * sc, py = y + p.y * sc;
+      ctx.beginPath(); ctx.arc(px, py, p.id === meId ? 4.5 : 3, 0, Math.PI * 2);
       ctx.fillStyle = p.id === meId ? '#ffeb3b' : TEAM_COLOR[p.t]; ctx.fill();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.strokeStyle = mine ? '#fff' : '#000'; ctx.lineWidth = 1; ctx.stroke();
+      if (tracked) { ctx.beginPath(); ctx.arc(px, py, 7, 0, Math.PI * 2); ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    }
+    if (opts.label) {
+      ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillStyle = 'rgba(0,0,0,.7)'; const tw = ctx.measureText(opts.label).width;
+      ctx.fillRect(x, y + h + 4, tw + 8, 16); ctx.fillStyle = '#ffeb3b'; ctx.fillText(opts.label, x + 4, y + h + 6);
     }
     ctx.restore();
     return h;
+  }
+
+  // 경기장 좁혀지기(빨간 구역)와 바리케이드 벽 – 지도 좌표로 그림
+  function drawArena(ctx, map, st) {
+    if (!st) return;
+    const z = st.zone;
+    if (z) {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(-50, -50, map.W + 100, map.H + 100); ctx.rect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+      const pulse = 0.28 + 0.07 * Math.sin(Date.now() / 300);
+      ctx.fillStyle = `rgba(229,57,53,${pulse})`; ctx.fill('evenodd');
+      ctx.setLineDash([16, 10]); ctx.lineDashOffset = -Date.now() / 40;
+      ctx.strokeStyle = '#ff1744'; ctx.lineWidth = 6; ctx.strokeRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+      ctx.restore();
+    }
+    for (const w of st.walls || []) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(w.x + 4, w.y + 5, w.w, w.h);
+      ctx.fillStyle = '#8d6e63'; ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.strokeStyle = TEAM_COLOR[w.t] || '#5d4037'; ctx.lineWidth = 3; ctx.strokeRect(w.x, w.y, w.w, w.h);
+      // 벽돌 줄무늬
+      ctx.strokeStyle = 'rgba(62,39,35,.6)'; ctx.lineWidth = 1.5; ctx.beginPath();
+      const long = w.w > w.h;
+      for (let i = 14; i < (long ? w.w : w.h); i += 14) {
+        if (long) { ctx.moveTo(w.x + i, w.y); ctx.lineTo(w.x + i, w.y + w.h); }
+        else { ctx.moveTo(w.x, w.y + i); ctx.lineTo(w.x + w.w, w.y + i); }
+      }
+      ctx.stroke(); ctx.restore();
+    }
+  }
+
+  // 스킬을 쓴 순간 보이는 효과: 퍼지는 고리 + 스킬 이름
+  // bursts: [{id, s, t0}] , pos: {id: {x,y}}
+  function drawBursts(ctx, bursts, pos, k = 1) {
+    const now = performance.now();
+    for (const b of bursts) {
+      const p = pos[b.id]; if (!p) continue;
+      const u = (now - b.t0) / 1300; if (u >= 1) continue;
+      const S = window.Abilities && Object.values(Abilities.SKILLS).find(s => s.id === b.s);
+      const big = b.s === 'cheer' ? Abilities.CHEER_RANGE : 60 * k;
+      ctx.save();
+      ctx.globalAlpha = 1 - u;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 10 * k + big * Math.min(1, u * 1.6), 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 4 * k; ctx.stroke();
+      if (S && !b.quiet) {
+        ctx.font = `900 ${Math.round(17 * k)}px sans-serif`; ctx.textAlign = 'center';
+        const ty = p.y - 70 * k - u * 24 * k, text = S.icon + ' ' + S.name + '!';
+        ctx.lineWidth = 4 * k; ctx.strokeStyle = '#000'; ctx.strokeText(text, p.x, ty);
+        ctx.fillStyle = '#ffeb3b'; ctx.fillText(text, p.x, ty);
+      }
+      ctx.restore();
+    }
   }
 
   // 서버 상태를 부드럽게 보간
@@ -391,5 +483,5 @@
     return out;
   }
 
-  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, lobbyPositions, Smoother, cardImage };
+  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, drawArena, drawBursts, lobbyPositions, Smoother, cardImage };
 })();

@@ -43,7 +43,11 @@
     <label for="abilityMode">캐릭터 능력</label>
     <select id="abilityMode"></select>
     <label class="check"><input type="checkbox" id="bodyBlock" checked> 몸으로 길 막기 (캐릭터끼리 통과할 수 없음)</label>
+    <label for="radar">미니맵에 상대 팀 표시</label>
+    <select id="radar"><option value="radar" selected>레이더 (15초마다 2초 동안 보임)</option><option value="off">안 보임</option><option value="always">항상 보임</option></select>
     <label class="check"><input type="checkbox" id="backOnly"> 등 뒤에서만 잡을 수 있음 (어려움)</label>
+    <label class="check"><input type="checkbox" id="shrink" checked> 마지막에 경기장 좁혀지기 (마지막 1분 또는 한 팀이 2명 이하일 때)</label>
+    <label class="check"><input type="checkbox" id="skills" checked> 유형별 스킬 쓰기 (K 키, 1분마다)</label>
     <button id="createBtn" class="big">방 만들기</button>
   </div>
 </div>
@@ -75,11 +79,14 @@
     </section>
     <section>
       <div class="btns">
+        <button id="dealBtn" class="ghost">🃏 카드 미리 나누기</button>
+        <button id="clearDealBtn" class="ghost hidden">✖ 미리 나누기 취소</button>
         <button id="startBtn" class="ok">▶ 카드 나눠주고 시작</button>
         <button id="skipBtn" class="ghost hidden">작전 회의 끝내기</button>
         <button id="endBtn" class="danger hidden">■ 경기 끝내기</button>
         <button id="lobbyBtn" class="ghost hidden">대기실로</button>
       </div>
+      <div id="dealHint" class="muted hidden" style="margin-top:8px;font-size:13px"></div>
     </section>
     <section id="settingsBox">
       <h3>설정</h3>
@@ -90,9 +97,12 @@
         <div><label>경기 시간(분)</label><input id="s_durationMin" type="number" min="1" max="40"></div>
         <div><label>작전 회의(초)</label><input id="s_strategySec" type="number" min="0" max="600"></div>
         <div><label>캐릭터 능력</label><select id="s_abilityMode"></select></div>
+        <div><label>미니맵 상대 표시</label><select id="s_radar"><option value="radar">레이더</option><option value="off">안 보임</option><option value="always">항상</option></select></div>
       </div>
       <label class="check"><input type="checkbox" id="s_bodyBlock"> 몸으로 길 막기</label>
       <label class="check"><input type="checkbox" id="s_backOnly"> 등 뒤에서만 잡을 수 있음</label>
+      <label class="check"><input type="checkbox" id="s_shrink"> 마지막에 경기장 좁혀지기</label>
+      <label class="check"><input type="checkbox" id="s_skills"> 유형별 스킬 (K)</label>
     </section>
     <section>
       <div class="topbar">
@@ -124,6 +134,7 @@
 <script src="/shared/maps.js"></script>
 <script src="/shared/looks.js"></script>
 <script src="/shared/abilities.js"></script>
+<script src="/shared/physics.js"></script>
 <script src="/shared/props.js"></script>
 <script src="/shared/render.js"></script>
 <script src="/shared/cards.js"></script>

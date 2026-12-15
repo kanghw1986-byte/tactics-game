@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node test/rules.test.js && node test/block.test.js && node test/abilities.test.js && node test/sim.test.js"
+    "test": "node test/rules.test.js && node test/block.test.js && node test/abilities.test.js && node test/sim.test.js && node test/features.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",

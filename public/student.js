@@ -128,7 +128,19 @@
   socket.on('team', (info) => { teamCards = info.cards || {}; exposedCards = info.exposed || {}; benchKey = '?'; updateUI(); });
   socket.on('fight', (f) => setTimeout(() => addFight(f), 150));
   socket.on('you', (y) => { me = y; updateCard(); updateUI(); drawPreview(); });
-  socket.on('state', (s) => { state = s; });
+  socket.on('state', (s) => { state = s; stateNew = true; });
+  let stateNew = false;
+  // 스킬 효과 (누가 어떤 스킬을 썼는지 모두에게 보임)
+  const bursts = [];
+  socket.on('skill', (b) => {
+    bursts.push({ ...b, t0: performance.now() });
+    while (bursts.length > 12) bursts.shift();
+    if (me && state && b.s === 'cheer' && b.t === me.team && b.id !== me.id && me.alive) {
+      const c = state.players.find(p => p.id === b.id), m = state.players.find(p => p.id === me.id);
+      if (c && m && Math.hypot(c.x - m.x, c.y - m.y) <= Abilities.CHEER_RANGE) flash(`📣 ${c.n}의 응원 함성! 체력이 가득 찼어요`);
+    }
+  });
+  socket.on('skillwait', (sec) => flash(`⏳ 스킬은 ${sec}초 뒤에 쓸 수 있어요`));
   socket.on('reveal', (list) => { reveal = {}; for (const p of list) reveal[p.id] = p.card; updateUI(); });
   socket.on('reset', () => { reveal = null; state = null; $('feed').innerHTML = ''; galleryDone = false; teamCards = {}; exposedCards = {}; clearMatch(); updateGallery(); });
   let lastDuelAt = 0;
@@ -235,7 +247,14 @@
     const box = document.createElement('span');
     const b = document.createElement('b'); b.textContent = A.name;
     const d = document.createElement('div'); d.textContent = A.desc;
-    box.append(b, d); div.append(ic, box);
+    box.append(b, d);
+    if (room && room.settings.skills) { // 유형별 스킬 (K)
+      const S = Abilities.skillOf(id);
+      const sk = document.createElement('div'); sk.className = 'skilltxt';
+      sk.textContent = `[K 스킬] ${S.icon} ${S.name}: ${S.desc} (1분마다)`;
+      box.appendChild(sk);
+    }
+    div.append(ic, box);
     return div;
   }
   function updateAbility(spec) {
@@ -249,7 +268,7 @@
     const pick = $('abilityPick'); pick.innerHTML = '';
     if (mode === 'same') {
       now.appendChild(abilityHTML('normal'));
-      now.lastChild.lastChild.lastChild.textContent = '이번 경기는 모두 같은 능력이에요.';
+      now.querySelector('.abil > span:last-child > div').textContent = '이번 경기는 모두 같은 능력이에요.';
     } else if (mode === 'random' && editable) {
       now.textContent = '🎲 경기가 시작되면 능력이 무작위로 정해져요.';
     } else {
@@ -270,7 +289,8 @@
         const A = Abilities.get(id);
         const btn = document.createElement('button');
         btn.textContent = A.icon + ' ' + A.name;
-        btn.title = A.desc;
+        const S = Abilities.skillOf(id);
+        btn.title = A.desc + (room.settings.skills ? `\nK 스킬: ${S.icon} ${S.name} – ${S.desc}` : '');
         if (id === type) btn.classList.add('sel');
         btn.onclick = () => socket.emit('student:type', id);
         pick.appendChild(btn);
@@ -284,6 +304,22 @@
       const jump = mine.jc > 0 ? `점프 ${mine.jc.toFixed(1)}초 뒤` : '점프 준비됨 ✅';
       const stam = mine.tr ? '😮‍💨 지쳤어요! 잠깐 걸으며 쉬세요' : `체력 ${mine.st}%`;
       text = `${stam} · ${jump}`;
+      if (mine.kc >= 0) {
+        const S = Abilities.skillOf(mine.ty);
+        text += mine.e ? ` · ${S.icon} ${S.name} 사용 중!` : mine.kc > 0 ? ` · ${S.icon} ${S.name} ${mine.kc}초 뒤` : ` · ${S.icon} ${S.name} 준비됨 (K) ✅`;
+      }
+    }
+    // 스킬 버튼 (터치 화면)
+    const sb = $('skillBtn');
+    if (sb) {
+      const on = mine && mine.a && room.phase === 'play' && mine.kc >= 0;
+      sb.classList.toggle('hidden', !touch || !on || (me && me.team === SPEC));
+      if (on) {
+        const S = Abilities.skillOf(mine.ty);
+        const label = mine.kc > 0 ? S.icon + ' ' + mine.kc : S.icon + ' 스킬';
+        if (sb.textContent !== label) sb.textContent = label;
+        sb.classList.toggle('no', mine.kc > 0);
+      }
     }
     if (text !== lastJumpText) { $('jumpInfo').textContent = text; lastJumpText = text; }
   }
@@ -475,6 +511,11 @@
     let players, mine = null;
     if (state && room.phase !== 'lobby') {
       players = smoother.update(state.players);
+      const raw = state.players.find(p => p.id === me.id);
+      if (raw) { // 내 캐릭터는 서버를 기다리지 않고 바로 움직임
+        const pos = predictMe(raw, map);
+        players = players.map(p => (p.id === me.id ? { ...p, x: pos.x, y: pos.y, fx: pos.fx, fy: pos.fy, j: pos.j || p.j } : p));
+      }
       mine = players.find(p => p.id === me.id);
       $('timer').textContent = fmt(state.timeLeft);
       $('s0').textContent = state.alive[0]; $('s1').textContent = state.alive[1];
@@ -502,46 +543,173 @@
     ctx.fillStyle = '#1d2330'; ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * (w / 2 - cx * zoom), dpr * (h / 2 - cy * zoom));
     Render.drawMap(ctx, map);
+    const playing = room.phase === 'play' || room.phase === 'strategy';
+    if (playing) Render.drawArena(ctx, map, state);
 
     const cards = {};
     if (reveal) Object.assign(cards, reveal); // 내 계급은 지도에 표시하지 않음 (옆 친구가 볼 수 있어서)
     const charScale = follow ? 1 : Math.min(4, Math.max(1, 0.6 / zoom));
-    const playing = room.phase === 'play' || room.phase === 'strategy';
     if (playing) trackExits(players);
     // 경기 중에는 아웃된 사람은 경기장에서 빠짐 (끝나면 다시 보여서 카드 공개)
     const shown = playing ? players.filter(p => p.a) : players;
-    Render.drawPlayers(ctx, shown, { meId: me.id, cards, cardName: Rules.cardName, looks, types, charScale, heads: playing ? headCards() : null });
+    Render.drawPlayers(ctx, shown, { meId: me.id, myTeam: me.team, cards, cardName: Rules.cardName, looks, types, charScale, heads: playing ? headCards() : null });
+    if (playing) {
+      const pos = {}; for (const p of shown) pos[p.id] = p;
+      Render.drawBursts(ctx, bursts, pos, charScale);
+    }
     drawExits(looks, charScale, { dpr, w, h, zoom, cx, cy });
     updateBench(playing);
     showJump(mine);
 
-    // 미니맵 (내 위치와 우리 팀만 표시)
+    // 미니맵: 우리 팀은 항상, 상대는 레이더가 켜졌을 때 · 경기장이 좁아질 때 · 추적 스킬을 쓸 때
     if (follow && map.W > VIEW) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const mw = Math.min(180, w * 0.32);
-      Render.drawMinimap(ctx, map, w - mw - 12, 12, mw, players, me.id, me.team);
+      const enemies = !!(state && state.rv);
+      const track = mine && mine.e === 'track' ? nearestEnemies(players, mine, 3) : null;
+      const label = track ? '🔍 추적 중' : enemies ? (state.zone ? '📡 상대 위치 보임' : '📡 레이더') : '';
+      Render.drawMinimap(ctx, map, w - mw - 12, 12, mw, players, me.id, me.team, { enemies, track, zone: state && state.zone, label });
       // 미니맵에 지금 보이는 영역 표시
       const sc = mw / map.W;
       ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1;
       ctx.strokeRect(w - mw - 12 + (cx - w / 2 / zoom) * sc, 12 + (cy - h / 2 / zoom) * sc, w / zoom * sc, h / zoom * sc);
     }
+    drawWarnings(mine, w, h, dpr);
+  }
+
+  function nearestEnemies(players, mine, n) {
+    const list = players.filter(p => p.a && p.t !== me.team && p.e !== 'hide')
+      .sort((a, b) => Math.hypot(a.x - mine.x, a.y - mine.y) - Math.hypot(b.x - mine.x, b.y - mine.y));
+    return new Set(list.slice(0, n).map(p => p.id));
+  }
+
+  // 화면 위쪽 안내: 경기장이 좁아지기 시작함 / 빨간 구역에 있음
+  let zoneSeenAt = 0;
+  function drawWarnings(mine, w, h, dpr) {
+    if (!state || room.phase !== 'play') { zoneSeenAt = 0; return; }
+    const now = performance.now();
+    if (state.zone && !zoneSeenAt) zoneSeenAt = now;
+    let text = null, color = '#ff5252';
+    if (mine && mine.a && mine.ou > 0) text = `⚠️ 빨간 구역이에요! ${mine.ou}초 안에 안으로 들어가세요`;
+    else if (zoneSeenAt && now - zoneSeenAt < 4000) text = '🔴 경기장이 좁아지고 있어요! 빨간 구역 밖으로 나가지 마세요';
+    if (!text) return;
+    ctx.save(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.font = '900 20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const fit = Math.min(20, Math.floor(20 * (w - 50) / ctx.measureText(text).width)); // 좁은 화면에서는 글자를 줄임
+    ctx.font = `900 ${Math.max(11, fit)}px sans-serif`;
+    const tw = ctx.measureText(text).width + 30, y = h - 120;
+    ctx.fillStyle = 'rgba(20,10,10,.85)'; ctx.beginPath(); ctx.roundRect(w / 2 - tw / 2, y - 20, tw, 40, 12); ctx.fill();
+    ctx.fillStyle = Math.floor(now / 300) % 2 ? color : '#fff'; ctx.fillText(text, w / 2, y);
+    ctx.restore();
+  }
+
+  // ---------- 내 캐릭터 바로 움직이기 ----------
+  // 키를 누르면 서버 답을 기다리지 않고 내 화면에서 먼저 움직이고, 서버 위치와 차이가 나면 조금씩 맞춤
+  let pred = null, predT = 0, localJump = null;
+  const predHist = []; // [시각, x, y] – 내 화면에서 내가 있던 자리
+  let rtt = 150;       // 서버까지 갔다 오는 시간(ms)
+  setInterval(() => {
+    if (!socket.connected) return;
+    const t0 = performance.now();
+    socket.emit('ping2', () => { rtt = rtt * 0.7 + (performance.now() - t0) * 0.3; });
+  }, 2000);
+  // 점검용: 개발자 도구에서 내 화면 위치·서버 위치·왕복 시간을 볼 수 있음
+  window.__tactics = { pred: () => pred && { x: pred.x, y: pred.y }, raw: () => myRaw(), rtt: () => rtt };
+  function arenaObstacles(map) {
+    const walls = (state && state.walls) || [];
+    return walls.length ? map.obstacles.concat(walls.map(w => ({ shape: 'rect', x: w.x, y: w.y, w: w.w, h: w.h }))) : map.obstacles;
+  }
+  function startLocalJump(raw, superJ) {
+    if (!pred || !raw || !raw.a || room.phase !== 'play' || localJump) return;
+    const A = Abilities.get(raw.ty);
+    const v = inputVec(), len = Math.hypot(v.x, v.y);
+    const dx = len > 0.05 ? v.x / len : pred.fx, dy = len > 0.05 ? v.y / len : pred.fy;
+    const time = superJ ? Abilities.SUPER_JUMP.time : Abilities.JUMP_TIME;
+    const dist = A.jump * (superJ ? Abilities.SUPER_JUMP.dist : 1);
+    localJump = { dx, dy, v: dist / time, end: performance.now() + time * 1000, superJ };
+  }
+  function predictMe(raw, map) {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - predT) / 1000); predT = now;
+    if (room.phase !== 'play' || !raw.a || !pred) {
+      pred = { x: raw.x, y: raw.y, fx: raw.fx, fy: raw.fy };
+      predHist.length = 0; localJump = null; stateNew = false;
+      return pred;
+    }
+    const A = Abilities.get(raw.ty);
+    const body = { x: pred.x, y: pred.y, r: A.radius };
+    const obs = arenaObstacles(map);
+    let jumping = false;
+    if (localJump) {
+      body.x += localJump.dx * localJump.v * dt; body.y += localJump.dy * localJump.v * dt;
+      Physics.pushOut(body, obs, map.W, map.H, localJump.superJ ? 'all' : 'low');
+      jumping = true;
+      if (now >= localJump.end && (!Physics.overlaps(body, obs, !localJump.superJ) || now > localJump.end + 500)) {
+        localJump = null; Physics.pushOut(body, obs, map.W, map.H);
+      }
+    } else if (!raw.j) {
+      const v = inputVec(), len = Math.hypot(v.x, v.y);
+      if (len > 0.05) {
+        const speed = Physics.speedOf(A, { running: v.run && !raw.tr, tired: raw.tr, dash: raw.e === 'dash', outside: Physics.outsideZone(body, state.zone) });
+        const k = Math.min(1, len) / len;
+        body.x += v.x * k * speed * dt; body.y += v.y * k * speed * dt;
+        pred.fx = v.x / len; pred.fy = v.y / len;
+        Physics.pushOut(body, obs, map.W, map.H);
+      }
+    }
+    pred.x = body.x; pred.y = body.y;
+    predHist.push([now, pred.x, pred.y]);
+    while (predHist.length && predHist[0][0] < now - 1500) predHist.shift();
+    // 새 서버 위치가 오면: 그 위치는 (왕복 시간만큼) 예전의 내 화면 위치와 비교해야 함
+    if (stateNew && !jumping && !raw.j) {
+      stateNew = false;
+      const lag = rtt + 50;
+      let old = null;
+      for (let i = predHist.length - 1; i >= 0; i--) if (predHist[i][0] <= now - lag) { old = predHist[i]; break; }
+      if (old) {
+        const ex = raw.x - old[1], ey = raw.y - old[2], err = Math.hypot(ex, ey);
+        if (err > 140) { pred.x = raw.x; pred.y = raw.y; predHist.length = 0; } // 너무 많이 어긋나면 바로 맞춤
+        else if (err > 2) {
+          const c = 0.25;
+          pred.x += ex * c; pred.y += ey * c;
+          for (const hh of predHist) { hh[1] += ex * c; hh[2] += ey * c; }
+        }
+      }
+    }
+    return { x: pred.x, y: pred.y, fx: pred.fx, fy: pred.fy, j: jumping };
   }
   requestAnimationFrame(frame);
 
   // ---------- 조작 ----------
-  // 이동: I(위) J(왼쪽) K(아래) L(오른쪽) 또는 방향키 · 달리기: Shift · 점프: 스페이스바 · 잡기: S
+  // 이동: W·A·S·D 또는 방향키 · 달리기: Shift · 점프: 스페이스바 · 잡기: J · 스킬: K
   const keys = new Set();
   let joyVec = { x: 0, y: 0 }, runBtn = false;
   const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
   const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+  const myRaw = () => (state && me ? state.players.find(p => p.id === me.id) : null);
+  function doJump() {
+    const raw = myRaw();
+    if (raw && raw.a && !raw.j && raw.jc <= 0 && raw.st / 100 * Abilities.get(raw.ty).stamina >= Abilities.JUMP_COST) startLocalJump(raw, false);
+    socket.emit('student:jump');
+  }
+  function doAttack() {
+    // 내 화면 속 내 위치와, 상대가 내 화면에 늦게 보이는 시간을 같이 보냄 (서버가 판정할 때 참고)
+    socket.emit('student:attack', pred ? { x: Math.round(pred.x), y: Math.round(pred.y), lag: Math.round(rtt / 2 + 70) } : null);
+  }
+  function doSkill() {
+    const raw = myRaw();
+    if (raw && raw.a && raw.kc === 0 && !raw.j && raw.ty === 'jumper') startLocalJump(raw, true);
+    socket.emit('student:skill');
+  }
   window.addEventListener('keydown', (e) => {
     if (typing() || !joined || editing) return;
-    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) socket.emit('student:jump'); return; }
-    if (e.code === 'KeyJ') { e.preventDefault(); if (!e.repeat) socket.emit('student:attack'); return; }
-    if (MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); }
+    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) doJump(); return; }
+    if (e.code === 'KeyJ') { e.preventDefault(); if (!e.repeat) doAttack(); return; }
+    if (e.code === 'KeyK') { e.preventDefault(); if (!e.repeat) doSkill(); return; }
+    if (MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); sendInput(); }
   });
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
-  window.addEventListener('blur', () => { keys.clear(); runBtn = false; });
+  window.addEventListener('keyup', (e) => { keys.delete(e.code); sendInput(); });
+  window.addEventListener('blur', () => { keys.clear(); runBtn = false; sendInput(); });
 
   function inputVec() {
     let x = 0, y = 0;
@@ -553,20 +721,22 @@
     if (x || y) { const l = Math.hypot(x, y); return { x: x / l, y: y / l, run }; }
     return { x: joyVec.x, y: joyVec.y, run };
   }
+  // 키를 누르거나 뗄 때 바로 보내고, 조이스틱용으로 0.05초마다도 확인
   let lastSent = '';
-  setInterval(() => {
+  function sendInput() {
     if (!joined) return;
     const v = inputVec();
     const key = v.x.toFixed(2) + ',' + v.y.toFixed(2) + ',' + v.run;
     if (key !== lastSent) { socket.emit('student:input', v); lastSent = key; }
-  }, 50);
+  }
+  setInterval(sendInput, 50);
 
   // 터치 기기: 가상 조이스틱 + 달리기·점프·잡기 버튼
   const touch = 'ontouchstart' in window || matchMedia('(pointer: coarse)').matches;
   $('cardHint').innerHTML = (touch
     ? '카드를 누르면 보이고, 다시 누르면 가려져요.<br>왼쪽 원: 이동 · 달리기 버튼(누르고 있기) · 점프 · 잡기<br>키보드: '
     : '카드를 누르면 보이고/가려져요.<br>') +
-    '<b>이동</b> W·A·S·D(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> J';
+    '<b>이동</b> W·A·S·D(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> J · <b>스킬</b> K';
   const joy = $('joy'), knob = $('knob');
   let joyId = null;
   function joyMove(e) {
@@ -581,8 +751,9 @@
   joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) joyMove(e); });
   const joyEnd = (e) => { if (e.pointerId !== joyId) return; joyId = null; joyVec = { x: 0, y: 0 }; knob.style.transform = ''; };
   joy.addEventListener('pointerup', joyEnd); joy.addEventListener('pointercancel', joyEnd);
-  $('atk').addEventListener('pointerdown', (e) => { e.preventDefault(); socket.emit('student:attack'); });
-  $('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); socket.emit('student:jump'); });
+  $('atk').addEventListener('pointerdown', (e) => { e.preventDefault(); doAttack(); });
+  $('jumpBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doJump(); });
+  $('skillBtn').addEventListener('pointerdown', (e) => { e.preventDefault(); doSkill(); });
   const rb = $('runBtn');
   rb.addEventListener('pointerdown', (e) => { e.preventDefault(); rb.setPointerCapture(e.pointerId); runBtn = true; rb.classList.add('on'); });
   const runEnd = () => { runBtn = false; rb.classList.remove('on'); };

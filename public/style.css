@@ -245,3 +245,11 @@ input, select {
 /* 선생님 화면 카드 숨기기 */
 .hidecards .toasts, .hidecards #feed .intel, .hidecards #feed .chat { display: none; }
 .hidecards #feed::before { content: '🙈 카드 숨기기 중: 팀 채팅과 첩보원 보고는 가려져요.'; display: block; color: #9aa4b8; font-size: 12px; padding: 4px 0; }
+/* 스킬 버튼 · 스킬 설명 */
+.mbtn.skill { right: 132px; bottom: 112px; background: #8e44ad; box-shadow: 0 5px 0 #5b2c6f; font-size: 14px; }
+.mbtn.skill.no { background: #666; box-shadow: 0 5px 0 #444; }
+.skilltxt { margin-top: 4px; font-size: 12px; color: #e1bee7; }
+/* 시작 전에 카드 미리 나누기: 카드 칩을 눌러 바꾸기 */
+button.chip.swap { cursor: pointer; border: 1px solid #ffd54f; background: #3a3220; color: #ffe082; padding: 2px 8px; font-size: 12px; }
+button.chip.swap:hover { filter: brightness(1.25); }
+button.chip.sel { background: #ffd54f; color: #000; box-shadow: 0 0 0 3px rgba(255,213,79,.45); }

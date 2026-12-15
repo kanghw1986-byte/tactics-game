@@ -2,9 +2,10 @@
   const $ = (id) => document.getElementById(id);
   const socket = io();
   const TEAM = ['파랑 팀', '빨강 팀', '관전·심판'];
-  const FIELDS = ['maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly', 'bodyBlock', 'abilityMode'];
+  const FIELDS = ['maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly', 'bodyBlock', 'abilityMode', 'radar', 'shrink', 'skills'];
 
   let room = null, state = null, cards = {}, session = null;
+  let pending = null, swapSel = null; // 시작 전에 미리 나눈 카드, 바꾸려고 고른 학생
   const smoother = Render.Smoother();
 
   for (const sel of [$('mapId'), $('s_mapId')]) {
@@ -70,7 +71,10 @@
 
   socket.on('room', (r) => { room = r; updateUI(); });
   socket.on('cards', (c) => { cards = c; updateUI(); });
+  socket.on('pending', (c, note) => { pending = c; if (!c) swapSel = null; updateUI(); if (note) alert(note); });
   socket.on('state', (s) => { state = s; });
+  const bursts = [];
+  socket.on('skill', (b) => { bursts.push({ ...b, t0: performance.now() }); while (bursts.length > 12) bursts.shift(); });
   socket.on('reset', () => { cards = {}; state = null; galleryDone = false; });
   let lastDuelAt = 0;
   socket.on('duel', (d) => { lastDuelAt = Date.now(); Cards.duelToast($('toasts'), d); });
@@ -118,6 +122,19 @@
     $('s_' + f).addEventListener('change', () => socket.emit('teacher:settings', readSettings('s_')));
   }
 
+  $('dealBtn').onclick = () => { swapSel = null; socket.emit('teacher:deal'); };
+  $('clearDealBtn').onclick = () => { swapSel = null; socket.emit('teacher:clearDeal'); };
+  // 카드 칩을 누르면 고르고, 같은 팀의 다른 학생 칩을 누르면 두 카드를 바꿈
+  function pickSwap(p) {
+    if (!pending) return;
+    if (!swapSel) { swapSel = p.id; return updateUI(); }
+    if (swapSel === p.id) { swapSel = null; return updateUI(); }
+    const a = room.players.find(x => x.id === swapSel);
+    if (!a || a.team !== p.team) { alert('같은 팀끼리만 카드를 바꿀 수 있어요. 먼저 고른 학생과 같은 팀 학생을 눌러 주세요.'); return; }
+    socket.emit('teacher:swap', swapSel, p.id);
+    swapSel = null;
+  }
+
   $('startBtn').onclick = () => {
     if (room && room.players.length < 2) return alert('학생이 2명 이상 들어와야 시작할 수 있어요.');
     socket.emit('teacher:start');
@@ -151,7 +168,19 @@
     const labels = { lobby: '대기 중', strategy: '작전 회의', play: '경기 중', ended: '경기 종료' };
     $('phaseLabel').textContent = labels[room.phase];
     $('startBtn').classList.toggle('hidden', !editable);
-    $('startBtn').textContent = room.phase === 'ended' ? '▶ 새 카드로 다시 시작' : '▶ 카드 나눠주고 시작';
+    const dealing = !!pending && editable;
+    $('startBtn').textContent = dealing ? '▶ 이 카드로 시작' : room.phase === 'ended' ? '▶ 새 카드로 다시 시작' : '▶ 카드 나눠주고 시작';
+    $('dealBtn').classList.toggle('hidden', !editable);
+    $('dealBtn').textContent = dealing ? '🔀 카드 다시 섞기' : '🃏 카드 미리 나누기';
+    $('clearDealBtn').classList.toggle('hidden', !dealing);
+    const hint = $('dealHint');
+    hint.classList.toggle('hidden', !dealing);
+    if (dealing) {
+      const sel = swapSel && room.players.find(x => x.id === swapSel);
+      hint.textContent = hideCards ? '🙈 카드 숨기기 중이라 카드가 안 보여요. [👁 카드 보이기]를 눌러야 보고 바꿀 수 있어요.'
+        : sel ? `🔁 ${sel.name}의 카드를 골랐어요. 바꿀 같은 팀 학생의 카드를 누르세요. (다시 누르면 취소)`
+        : '🃏 학생들은 아직 카드를 몰라요. 아래 목록에서 카드 두 장(같은 팀)을 차례로 누르면 서로 바뀌어요.';
+    }
     $('skipBtn').classList.toggle('hidden', room.phase !== 'strategy');
     $('endBtn').classList.toggle('hidden', room.phase !== 'play' && room.phase !== 'strategy');
     $('lobbyBtn').classList.toggle('hidden', room.phase !== 'ended');
@@ -172,9 +201,17 @@
         name.textContent = tp + p.name + (p.connected ? '' : ' (접속 끊김)');
         li.appendChild(name);
         const right = document.createElement('span');
-        if (cards[p.id] && room.phase !== 'lobby' && !hideCards) {
-          const chip = document.createElement('span'); chip.className = 'chip';
-          chip.textContent = Rules.cardName(cards[p.id]); right.appendChild(chip);
+        const pc = pending && editable ? pending[p.id] : null;
+        const shownCard = pc || (room.phase !== 'lobby' ? cards[p.id] : null);
+        if (shownCard && !hideCards) {
+          const chip = document.createElement(pc ? 'button' : 'span'); chip.className = 'chip';
+          chip.textContent = Rules.cardName(shownCard);
+          if (pc) {
+            chip.classList.add('swap'); if (swapSel === p.id) chip.classList.add('sel');
+            chip.title = '눌러서 고르고, 같은 팀 다른 학생 카드를 누르면 서로 바뀌어요';
+            chip.onclick = () => pickSwap(p);
+          }
+          right.appendChild(chip);
         }
         if (editable) {
           const mv = document.createElement('button'); mv.className = 'ghost'; mv.textContent = '⇄'; mv.title = '팀 바꾸기 (파랑 → 빨강 → 관전)';
@@ -215,6 +252,7 @@
     if (key !== sizedFor) { scale = Render.fitCanvas(cv, map); sizedFor = key; }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     Render.drawMap(ctx, map);
+    if (state && (room.phase === 'play' || room.phase === 'strategy')) Render.drawArena(ctx, map, state);
     const looks = {}, types = {};
     for (const p of room.players) { looks[p.id] = p.look; types[p.id] = p.type; }
     const charScale = Math.min(4, Math.max(1, 0.75 * (window.devicePixelRatio || 1) / scale));
@@ -227,7 +265,9 @@
       $('timer').textContent = '--:--';
       players = Render.lobbyPositions(map, room.players);
     }
-    Render.drawPlayers(ctx, players, { cards: room.phase === 'lobby' || hideCards ? {} : cards, cardName: Rules.cardName, looks, types, charScale });
+    const mapCards = hideCards ? {} : pending && (room.phase === 'lobby' || room.phase === 'ended') ? pending : room.phase === 'lobby' ? {} : cards;
+    Render.drawPlayers(ctx, players, { cards: mapCards, cardName: Rules.cardName, looks, types, charScale });
+    if (room.phase === 'play') { const pos = {}; for (const p of players) if (p.a) pos[p.id] = p; Render.drawBursts(ctx, bursts, pos, charScale); }
   }
   requestAnimationFrame(frame);
 

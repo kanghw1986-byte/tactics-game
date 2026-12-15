@@ -8,7 +8,14 @@ const { Server } = require('socket.io');
 const Rules = require('./public/shared/rules.js');
 const Looks = require('./public/shared/looks.js');
 const Abilities = require('./public/shared/abilities.js');
+const Physics = require('./public/shared/physics.js');
 const { MAPS, SIZES, buildMap } = require('./public/shared/maps.js');
+const RADARS = { off: '안 보임', radar: '레이더 (15초마다 2초)', always: '항상 보임' };
+// 테스트용으로만 바꾸는 값 (평소에는 환경 변수가 없어서 기본값)
+const SKILL_FIRST_MS = process.env.SKILL_FIRST_SEC !== undefined ? Number(process.env.SKILL_FIRST_SEC) * 1000 : Abilities.SKILL_FIRST * 1000;
+// 인터넷이 느린 상황 흉내 (테스트할 때만): 서버로 오고 가는 신호를 늦춤
+const TEST_LAG_MS = Number(process.env.TEST_LAG_MS || 0);
+const ZONE_LATE_MS = process.env.ZONE_LATE_SEC !== undefined ? Number(process.env.ZONE_LATE_SEC) * 1000 : 60000;
 
 const PORT = process.env.PORT || 3000;
 const TICK_MS = 50;            // 1초에 20번 갱신
@@ -45,7 +52,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const teamName = t => (t === 0 ? '파랑 팀' : t === 1 ? '빨강 팀' : '관전·심판');
 
 function cleanSettings(s = {}, prev = {}) {
-  const base = { maxPlayers: 30, mapId: 'playground', mapSize: 'large', durationMin: 15, strategySec: 120, backOnly: false, bodyBlock: true, abilityMode: 'choose', ...prev };
+  const base = { maxPlayers: 30, mapId: 'playground', mapSize: 'large', durationMin: 15, strategySec: 120, backOnly: false, bodyBlock: true, abilityMode: 'choose',
+    shrink: true, radar: 'radar', skills: true, ...prev };
   return {
     maxPlayers: clamp(parseInt(s.maxPlayers ?? base.maxPlayers, 10) || 30, 2, 60),
     mapId: MAPS[s.mapId] ? s.mapId : base.mapId,
@@ -55,49 +63,17 @@ function cleanSettings(s = {}, prev = {}) {
     backOnly: s.backOnly !== undefined ? !!s.backOnly : base.backOnly,
     bodyBlock: s.bodyBlock !== undefined ? !!s.bodyBlock : base.bodyBlock,
     abilityMode: Abilities.MODES[s.abilityMode] ? s.abilityMode : base.abilityMode,
+    shrink: s.shrink !== undefined ? !!s.shrink : base.shrink,
+    radar: RADARS[s.radar] ? s.radar : base.radar,
+    skills: s.skills !== undefined ? !!s.skills : base.skills,
   };
 }
 
 // ---------- 충돌 처리 ----------
-// skipLow: 점프 중에는 낮은 장애물(벤치, 콘, 허들 등)을 무시
-function pushOut(p, map, skipLow = false) {
-  const R = p.r || RADIUS;
-  for (let iter = 0; iter < 3; iter++) {
-    for (const o of map.obstacles) {
-      if (skipLow && o.low) continue;
-      if (o.shape === 'circle') {
-        const dx = p.x - o.x, dy = p.y - o.y;
-        const d = Math.hypot(dx, dy), min = o.r + R;
-        if (d < min) {
-          const nx = d ? dx / d : 1, ny = d ? dy / d : 0;
-          p.x = o.x + nx * min; p.y = o.y + ny * min;
-        }
-      } else {
-        const cx = clamp(p.x, o.x, o.x + o.w), cy = clamp(p.y, o.y, o.y + o.h);
-        const dx = p.x - cx, dy = p.y - cy, d = Math.hypot(dx, dy);
-        if (d < R) {
-          if (d > 0) {
-            p.x = cx + (dx / d) * R; p.y = cy + (dy / d) * R;
-          } else { // 중심이 사각형 안에 들어간 경우: 가장 가까운 변으로 밀어냄
-            const left = p.x - o.x, right = o.x + o.w - p.x, top = p.y - o.y, bottom = o.y + o.h - p.y;
-            const m = Math.min(left, right, top, bottom);
-            if (m === left) p.x = o.x - R; else if (m === right) p.x = o.x + o.w + R;
-            else if (m === top) p.y = o.y - R; else p.y = o.y + o.h + R;
-          }
-        }
-      }
-    }
-    p.x = clamp(p.x, R, map.W - R);
-    p.y = clamp(p.y, R, map.H - R);
-  }
-}
-
-function insideLow(p, map) {
-  const R = p.r || RADIUS;
-  return map.obstacles.some(o => o.low && (o.shape === 'circle'
-    ? Math.hypot(p.x - o.x, p.y - o.y) < o.r + R
-    : p.x > o.x - R && p.x < o.x + o.w + R && p.y > o.y - R && p.y < o.y + o.h + R));
-}
+// 지도 장애물 + 수비수가 세운 바리케이드
+const obstaclesOf = (room) => (room.walls && room.walls.length ? room.map.obstacles.concat(room.walls) : room.map.obstacles);
+// skip: 'low'면 점프 중이라 낮은 장애물(벤치, 콘, 허들 등) 무시, 'all'이면 슈퍼 점프라 모두 무시
+function pushOut(p, room, skip) { Physics.pushOut(p, obstaclesOf(room), room.map.W, room.map.H, skip); }
 
 // 몸으로 길 막기: 살아 있는 캐릭터끼리는 겹치지 않음.
 // 가만히 서 있는 사람은 밀리지 않음. 단, 덩치가 2배 이상 큰 사람(수비수)은 작은 사람을 밀 수 있음
@@ -124,7 +100,7 @@ function separatePlayers(room) {
         } else { sa = sb = 0.5; }
         a.x -= nx * overlap * sa; a.y -= ny * overlap * sa;
         b.x += nx * overlap * sb; b.y += ny * overlap * sb;
-        pushOut(a, room.map); pushOut(b, room.map);
+        pushOut(a, room); pushOut(b, room);
         moved = true;
       }
     }
@@ -157,7 +133,39 @@ function playerList(room) {
   }));
 }
 
+// ---------- 시작 전에 카드 미리 나누기 (선생님만 봄, 같은 팀끼리 바꿀 수 있음) ----------
+// room.pending = { cards: {id: 카드}, teams: {id: 팀} } – 학생에게는 경기를 시작할 때 보냄
+function dealPending(room) {
+  const cards = {}, teams = {};
+  for (const t of [0, 1]) {
+    const list = members(room, t);
+    const deck = Rules.shuffle(Rules.buildDeck(list.length));
+    list.forEach((p, i) => { cards[p.id] = deck[i]; teams[p.id] = t; });
+  }
+  room.pending = { cards, teams };
+  sendPending(room);
+}
+// 미리 나눈 뒤 참가자나 팀이 바뀌지 않았는지
+function pendingValid(room) {
+  const pd = room.pending;
+  if (!pd) return false;
+  let n = 0;
+  for (const p of room.players.values()) {
+    if (p.team === SPEC) { if (p.id in pd.teams) return false; continue; }
+    if (pd.teams[p.id] !== p.team) return false;
+    n++;
+  }
+  return n === Object.keys(pd.teams).length;
+}
+function sendPending(room, note) {
+  io.to(room.code + ':teacher').emit('pending', room.pending ? room.pending.cards : null, note || null);
+}
+
 function sendLobby(room) {
+  if (room.pending && !pendingValid(room)) {
+    room.pending = null;
+    sendPending(room, '참가자나 팀이 바뀌어서 미리 나눈 카드를 지웠어요. 다시 [🃏 카드 미리 나누기]를 눌러 주세요.');
+  }
   io.to(room.code).emit('room', {
     code: room.code, phase: room.phase, settings: room.settings,
     players: playerList(room), winner: room.winner, result: room.result,
@@ -218,11 +226,15 @@ function startGame(room) {
   room.winner = null;
   room.result = null;
   const taken = [];
+  // 선생님이 미리 나눈(바꾼) 카드가 있으면 그대로 씀
+  const pre = pendingValid(room) ? room.pending.cards : null;
+  room.pending = null;
+  sendPending(room);
   for (const team of [0, 1]) {
     const list = members(room, team);
     const deck = Rules.shuffle(Rules.buildDeck(list.length));
     list.forEach((p, i) => {
-      p.card = deck[i];
+      p.card = pre ? pre[p.id] : deck[i];
       p.alive = true;
       const pos = spawnPoint(team, room.map, taken);
       taken.push(pos);
@@ -239,18 +251,49 @@ function startGame(room) {
       p.r = A.radius; p.mass = A.mass;
       p.st = A.stamina; p.tired = false;
       p.jumping = false; p.jumpReady = 0;
+      p.effect = null; p.effectUntil = 0; p.skillReady = 0; p.outside = 0; p.hist = []; p.zoneOut = false; p.superJ = false;
     });
   }
   for (const p of members(room, SPEC)) { p.card = null; p.alive = false; }
   room.size = [members(room, 0).length, members(room, 1).length];
-  room.phase = room.settings.strategySec > 0 ? 'strategy' : 'play';
-  room.phaseEndsAt = Date.now() + (room.phase === 'strategy'
-    ? room.settings.strategySec * 1000 : room.settings.durationMin * 60000);
+  room.walls = []; room.zoneStart = null;
+  if (room.settings.strategySec > 0) {
+    room.phase = 'strategy';
+    room.phaseEndsAt = Date.now() + room.settings.strategySec * 1000;
+  } else beginPlay(room, Date.now());
   for (const p of room.players.values()) sendCard(room, p);
   sendTeam(room);
   sendTeacherCards(room);
   sendLobby(room);
   addLog(room, room.phase === 'strategy' ? '🗣️ 작전 회의 시간입니다. 팀 채팅으로 작전을 세우세요!' : '🏁 경기 시작!');
+}
+
+// 경기 시작 (작전 회의가 끝났을 때 또는 바로 시작할 때)
+function beginPlay(room, now) {
+  room.phase = 'play';
+  room.playStart = now;
+  room.phaseEndsAt = now + room.settings.durationMin * 60000;
+  for (const p of room.players.values()) p.skillReady = now + SKILL_FIRST_MS;
+}
+
+// 대결이 아닌 이유로 아웃 (경기장 밖에 너무 오래 있음)
+function eliminate(room, p, why) {
+  p.alive = false; p.effect = null;
+  addLog(room, `🔴 ${p.name}(${teamName(p.team)})이(가) ${why}`);
+  sendCard(room, p);
+  sendTeam(room);
+  sendLobby(room);
+  return checkEnd(room, [p]);
+}
+
+// 왕이 아웃됐거나 한 팀이 모두 아웃되면 경기 끝
+function checkEnd(room, outs) {
+  const kingOut = outs.find(p => p.card && p.card.type === 'king');
+  if (kingOut) { endGame(room, 1 - kingOut.team, `${teamName(kingOut.team)}의 왕이 ${kingOut.zoneOut ? '경기장 밖에서 아웃되었습니다' : '잡혔습니다'}.`); return true; }
+  for (const t of [0, 1]) {
+    if (aliveCount(room, t) === 0) { endGame(room, 1 - t, `${teamName(t)}이 모두 아웃되었습니다.`); return true; }
+  }
+  return false;
 }
 
 function sendTeacherCards(room) {
@@ -289,15 +332,31 @@ function judgeBySurvivors(room, prefix) {
   endGame(room, winner, `${prefix} (${detail})`);
 }
 
-function attack(room, a) {
+// 잠깐 전(ms) 그 사람이 있던 자리 (화면에 조금 늦게 보이는 만큼 되돌려 봄)
+function posAt(p, t) {
+  const h = p.hist;
+  if (!h || !h.length) return p;
+  for (let i = h.length - 1; i >= 0; i--) if (h[i][0] <= t) return { x: h[i][1], y: h[i][2] };
+  return { x: h[0][1], y: h[0][2] };
+}
+
+// v: 학생 화면이 보낸 {x, y, lag} – 내 화면 속 내 위치와, 상대가 화면에 늦게 보이는 시간
+// 학생 화면에서 "닿았는데" 못 잡는 일이 없도록, 서버 위치와 화면 속 위치 중 가까운 쪽으로 판정 (조금 넉넉하게)
+function attack(room, a, v) {
   const now = Date.now();
   if (room.phase !== 'play' || !a.alive || !a.card || !Rules.canAttack(a.card) || a.jumping) return;
   if (now - a.lastAttack < ATTACK_COOLDOWN) return;
   a.lastAttack = now;
+  if (a.effect === 'hide') a.effect = null; // 숨기 중에 잡기를 하면 숨기가 풀림
+  const from = [{ x: a.x, y: a.y }];
+  if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Math.hypot(v.x - a.x, v.y - a.y) < 90) from.push({ x: v.x, y: v.y });
+  const lag = clamp(Number(v && v.lag) || 0, 0, 300);
   let target = null, best = Infinity;
   for (const d of room.players.values()) {
     if (d.team === a.team || d.team === SPEC || !d.alive || d.safeUntil > now || d.jumping) continue;
-    const dist = Math.hypot(d.x - a.x, d.y - a.y);
+    const seen = [d, posAt(d, now - lag)];
+    let dist = Infinity;
+    for (const f of from) for (const s of seen) dist = Math.min(dist, Math.hypot(s.x - f.x, s.y - f.y));
     if (dist > a.r + d.r + ATTACK_REACH || dist >= best) continue;
     if (room.settings.backOnly) {
       // 상대가 바라보는 방향의 반대쪽(등 뒤)에서만 잡을 수 있음
@@ -340,63 +399,144 @@ function attack(room, a) {
   for (const p of [a, target]) sendCard(room, p);
   sendTeam(room);
   sendLobby(room);
+  checkEnd(room, outs);
+}
 
-  const kingOut = outs.find(p => p.card.type === 'king');
-  if (kingOut) return endGame(room, 1 - kingOut.team, `${teamName(kingOut.team)}의 왕이 잡혔습니다.`);
-  for (const t of [0, 1]) {
-    if (aliveCount(room, t) === 0) return endGame(room, 1 - t, `${teamName(t)}이 모두 아웃되었습니다.`);
+// ---------- 스킬 (K) ----------
+function startJump(p, superJ, now) {
+  const A = Abilities.get(p.type);
+  const len = Math.hypot(p.input.x, p.input.y);
+  p.jdx = len > 0.05 ? p.input.x / len : p.fx;
+  p.jdy = len > 0.05 ? p.input.y / len : p.fy;
+  const time = superJ ? Abilities.SUPER_JUMP.time : Abilities.JUMP_TIME;
+  const dist = A.jump * (superJ ? Abilities.SUPER_JUMP.dist : 1);
+  p.jumpV = dist / time;
+  p.superJ = superJ;
+  p.jumping = true;
+  p.jumpEnd = now + time * 1000;
+}
+
+function useSkill(room, p) {
+  const now = Date.now();
+  if (room.phase !== 'play' || !room.settings.skills || !p.alive || !p.card || p.team === SPEC) return;
+  if (now < p.skillReady) {
+    if (p.socketId) io.to(p.socketId).emit('skillwait', Math.ceil((p.skillReady - now) / 1000));
+    return;
   }
+  const S = Abilities.skillOf(p.type);
+  if (p.jumping) return;
+  p.skillReady = now + Abilities.SKILL_CD * 1000;
+  let n = 0;
+  if (S.id === 'cheer') {
+    for (const q of members(room, p.team)) {
+      if (!q.alive || Math.hypot(q.x - p.x, q.y - p.y) > Abilities.CHEER_RANGE) continue;
+      q.st = Abilities.get(q.type).stamina; q.tired = false; n++;
+    }
+  } else if (S.id === 'wall') {
+    // 바라보는 쪽에 바라보는 방향과 가로로 벽 세우기
+    const horiz = Math.abs(p.fx) >= Math.abs(p.fy);
+    const L = 130, T = 22, gap = p.r + 34;
+    const w = horiz ? T : L, h = horiz ? L : T;
+    const cx = p.x + (horiz ? Math.sign(p.fx || 1) * gap : 0), cy = p.y + (horiz ? 0 : Math.sign(p.fy || 1) * gap);
+    const wall = { shape: 'rect', x: clamp(cx - w / 2, 0, room.map.W - w), y: clamp(cy - h / 2, 0, room.map.H - h), w, h,
+      until: now + S.dur * 1000, team: p.team, color: '#8d6e63', label: '' };
+    room.walls.push(wall);
+    for (const q of room.players.values()) if (q.alive && q.card && q.team !== SPEC) pushOut(q, room);
+  } else if (S.id === 'super') {
+    startJump(p, true, now);
+    p.jumpReady = Math.max(p.jumpReady || 0, p.jumpEnd);
+  } else {
+    p.effect = S.id; p.effectUntil = now + S.dur * 1000; // dash, hide, track
+  }
+  io.to(room.code).emit('skill', { id: p.id, s: S.id, t: p.team, n });
 }
 
 function tick(room, dt) {
   const now = Date.now();
   if (room.phase === 'strategy' && now >= room.phaseEndsAt) {
-    room.phase = 'play';
-    room.phaseEndsAt = now + room.settings.durationMin * 60000;
+    beginPlay(room, now);
     sendLobby(room);
     addLog(room, '🏁 경기 시작! 상대 팀의 왕을 찾아 잡으세요.');
   }
   if (room.phase === 'play' && now >= room.phaseEndsAt) return judgeBySurvivors(room, '시간 종료');
   if (room.phase !== 'play' && room.phase !== 'strategy') return;
 
+  let zone = null;
   if (room.phase === 'play') {
+    // 경기장 좁혀지기: 마지막 1분이 되거나, 한 팀이 2명 이하로 남으면 시작
+    if (room.settings.shrink && !room.zoneStart) {
+      const total = room.settings.durationMin * 60000;
+      // 경기 시간이 2분보다 짧으면 마지막 절반부터
+      const late = room.phaseEndsAt - now <= (total >= 120000 ? ZONE_LATE_MS : total / 2);
+      const few = [0, 1].some(t => room.size[t] >= 4 && aliveCount(room, t) <= 2);
+      if (late || few) {
+        room.zoneStart = now;
+        addLog(room, '🔴 경기장이 좁아지기 시작해요! 빨간 구역 밖에 8초 넘게 있으면 아웃돼요. 미니맵에 상대 위치도 보여요.');
+      }
+    }
+    zone = room.zoneStart ? Physics.zoneRect(room.map, room.zoneStart, now) : null;
+    room.walls = room.walls.filter(w => w.until > now);
+    const zoneOuts = [];
+
     for (const p of room.players.values()) {
       if (!p.alive || p.team === SPEC || !p.card) continue;
       const A = Abilities.get(p.type);
-      if (p.jumping) { // 점프 중: 정해진 방향으로 빠르게 날아감, 낮은 장애물은 넘어감
-        const v = A.jump / Abilities.JUMP_TIME;
-        p.x += p.jdx * v * dt; p.y += p.jdy * v * dt;
-        pushOut(p, room.map, true);
+      if (p.effect && now >= p.effectUntil) p.effect = null;
+      if (p.jumping) { // 점프 중: 정해진 방향으로 빠르게 날아감, 낮은 장애물(슈퍼 점프는 모든 장애물)은 넘어감
+        p.x += p.jdx * p.jumpV * dt; p.y += p.jdy * p.jumpV * dt;
+        pushOut(p, room, p.superJ ? 'all' : 'low');
         if (now >= p.jumpEnd) {
-          // 착지할 곳이 낮은 장애물 위라면 조금 더 날아가서 내려옴
-          if (insideLow(p, room.map) && now < p.jumpEnd + 300) continue;
-          p.jumping = false;
-          pushOut(p, room.map);
+          // 착지할 곳이 장애물 위라면 조금 더 날아가서 내려옴
+          if (Physics.overlaps(p, obstaclesOf(room), !p.superJ) && now < p.jumpEnd + (p.superJ ? 500 : 300)) continue;
+          p.jumping = false; p.superJ = false;
+          pushOut(p, room);
         }
         p.moving = true;
-        continue;
-      }
-      const { x, y } = p.input;
-      const len = Math.hypot(x, y);
-      p.moving = len > 0.05;
-      const running = p.moving && p.input.run && !p.tired;
-      if (running) {
-        p.st -= A.drain * dt;
-        if (p.st <= 0) { p.st = 0; p.tired = true; }
       } else {
-        p.st = Math.min(A.stamina, p.st + A.regen * dt);
-        if (p.tired && p.st >= A.stamina * Abilities.TIRED_UNTIL) p.tired = false;
+        const { x, y } = p.input;
+        const len = Math.hypot(x, y);
+        p.moving = len > 0.05;
+        const dash = p.effect === 'dash';
+        const running = p.moving && p.input.run && !p.tired;
+        if (dash) { /* 질주: 체력이 줄지도 늘지도 않음 */ }
+        else if (running) {
+          p.st -= A.drain * dt;
+          if (p.st <= 0) { p.st = 0; p.tired = true; }
+        } else {
+          p.st = Math.min(A.stamina, p.st + A.regen * dt);
+          if (p.tired && p.st >= A.stamina * Abilities.TIRED_UNTIL) p.tired = false;
+        }
+        if (p.moving) {
+          const speed = Physics.speedOf(A, { running, tired: p.tired, dash, outside: Physics.outsideZone(p, zone) });
+          const k = Math.min(1, len) / len;
+          p.x += x * k * speed * dt; p.y += y * k * speed * dt;
+          p.fx = x / len; p.fy = y / len;
+          pushOut(p, room);
+        }
       }
-      if (p.moving) {
-        const speed = running ? A.run : A.walk * (p.tired ? Abilities.TIRED_SLOW : 1);
-        const k = Math.min(1, len) / len;
-        p.x += x * k * speed * dt; p.y += y * k * speed * dt;
-        p.fx = x / len; p.fy = y / len;
-        pushOut(p, room.map);
-      }
+      // 빨간 구역: 체력이 줄고, 계속 있으면 아웃
+      if (Physics.outsideZone(p, zone)) {
+        p.st = Math.max(0, p.st - Physics.OUTSIDE_DRAIN * dt);
+        if (p.st <= 0) p.tired = true;
+        p.outside += dt;
+        if (p.outside >= Physics.OUTSIDE_LIMIT) zoneOuts.push(p);
+      } else p.outside = 0;
     }
     if (room.settings.bodyBlock) separatePlayers(room);
+    for (const p of room.players.values()) {
+      if (!p.alive || !p.card) continue;
+      (p.hist = p.hist || []).push([now, p.x, p.y]);
+      if (p.hist.length > 16) p.hist.shift();
+    }
+    for (const p of zoneOuts) {
+      p.zoneOut = true;
+      if (eliminate(room, p, '경기장 밖에 너무 오래 있어서 아웃되었습니다.')) return;
+    }
   }
+  const sinceStart = room.playStart ? (now - room.playStart) / 1000 : 0;
+  const radarMode = room.settings.radar;
+  const radar = room.phase === 'play' && radarMode !== 'off' &&
+    (radarMode === 'always' || !!zone || sinceStart % Abilities.RADAR_EVERY < Abilities.RADAR_SHOW);
   const state = {
     phase: room.phase,
     timeLeft: Math.max(0, Math.ceil((room.phaseEndsAt - now) / 1000)),
@@ -406,10 +546,17 @@ function tick(room, dt) {
       ty: p.type, j: !!p.jumping, tr: !!p.tired,
       st: Math.round((p.st || 0) / Abilities.get(p.type).stamina * 100),
       jc: Math.max(0, Math.ceil(((p.jumpReady || 0) - now) / 100)) / 10,
+      kc: room.settings.skills ? Math.max(0, Math.ceil(((p.skillReady || 0) - now) / 1000)) : -1,
+      e: p.alive && p.effect ? p.effect : 0,
+      ou: p.outside > 0 ? Math.max(0, Math.ceil(Physics.OUTSIDE_LIMIT - p.outside)) : 0,
     })),
     alive: [aliveCount(room, 0), aliveCount(room, 1)],
+    zone: zone && { x0: Math.round(zone.x0), y0: Math.round(zone.y0), x1: Math.round(zone.x1), y1: Math.round(zone.y1) },
+    walls: (room.walls || []).map(w => ({ x: Math.round(w.x), y: Math.round(w.y), w: w.w, h: w.h, t: w.team })),
+    rv: radar,
   };
-  io.to(room.code).emit('state', state);
+  if (TEST_LAG_MS) setTimeout(() => io.to(room.code).emit('state', state), TEST_LAG_MS / 2);
+  else io.to(room.code).emit('state', state);
 }
 
 let last = Date.now();
@@ -424,6 +571,7 @@ setInterval(() => {
 io.on('connection', (socket) => {
   let room = null, player = null, isTeacher = false;
   let lastChat = 0;
+  if (TEST_LAG_MS) socket.use((packet, next) => setTimeout(next, TEST_LAG_MS / 2));
 
   const touch = () => { if (room) room.touched = Date.now(); };
   const teacherOnly = (fn) => (...args) => { if (room && isTeacher) { touch(); fn(...args); } };
@@ -435,6 +583,7 @@ io.on('connection', (socket) => {
     socket.emit('teacher:ok', { code: r.code, token: r.teacherToken, addresses: lanAddresses(), port: PORT });
     sendLobby(r);
     if (r.phase !== 'lobby') sendTeacherCards(r);
+    if (r.pending) socket.emit('pending', r.pending.cards, null);
     socket.emit('log', r.log);
     socket.emit('chatlog', r.chat);
   }
@@ -509,6 +658,25 @@ io.on('connection', (socket) => {
     if (s) { s.emit('kicked'); s.disconnect(true); }
     sendLobby(room);
   }));
+
+  // 시작 전에 카드 미리 나누기 / 다시 섞기
+  socket.on('teacher:deal', teacherOnly(() => {
+    if (!editable()) return;
+    if (members(room, 0).length < 1 || members(room, 1).length < 1) {
+      return socket.emit('toast', '두 팀 모두 1명 이상 있어야 카드를 나눌 수 있어요.');
+    }
+    dealPending(room);
+  }));
+  // 미리 나눈 카드 두 장 바꾸기 (같은 팀끼리만: 팀마다 카드 구성이 정해져 있어서)
+  socket.on('teacher:swap', teacherOnly((a, b) => {
+    if (!editable() || !pendingValid(room)) return;
+    const pd = room.pending;
+    if (!(a in pd.cards) || !(b in pd.cards) || a === b) return;
+    if (pd.teams[a] !== pd.teams[b]) return socket.emit('toast', '같은 팀끼리만 카드를 바꿀 수 있어요.');
+    [pd.cards[a], pd.cards[b]] = [pd.cards[b], pd.cards[a]];
+    sendPending(room);
+  }));
+  socket.on('teacher:clearDeal', teacherOnly(() => { room.pending = null; sendPending(room); }));
 
   socket.on('teacher:start', teacherOnly(() => {
     if (!editable()) return;
@@ -593,16 +761,17 @@ io.on('connection', (socket) => {
     if (!p || !room || room.phase !== 'play' || !p.alive || !p.card || p.jumping) return;
     const now = Date.now();
     if (now < p.jumpReady || p.st < Abilities.JUMP_COST) return;
-    const A = Abilities.get(p.type);
-    const len = Math.hypot(p.input.x, p.input.y);
-    p.jdx = len > 0.05 ? p.input.x / len : p.fx;
-    p.jdy = len > 0.05 ? p.input.y / len : p.fy;
     p.st -= Abilities.JUMP_COST;
-    p.jumping = true;
-    p.jumpEnd = now + Abilities.JUMP_TIME * 1000;
-    p.jumpReady = now + A.jumpCd * 1000;
+    startJump(p, false, now);
+    p.jumpReady = now + Abilities.get(p.type).jumpCd * 1000;
     touch();
   });
+
+  // 유형별 스킬 (K)
+  socket.on('student:skill', () => { if (room && player) { touch(); useSkill(room, player); } });
+
+  // 학생 화면이 서버까지 걸리는 시간을 재기 위한 신호
+  socket.on('ping2', (ack) => { if (typeof ack === 'function') setTimeout(ack, TEST_LAG_MS / 2); });
 
   // 능력 유형 고르기 ("학생이 직접 고르기" 모드일 때)
   // 대기실에서 미리 고르고, 카드를 받은 뒤 작전 회의 시간에 다시 바꿀 수 있음. 경기가 시작되면 고정.
@@ -619,7 +788,7 @@ io.on('connection', (socket) => {
     sendLobby(room);
   });
 
-  socket.on('student:attack', () => { if (room && player) { touch(); attack(room, player); } });
+  socket.on('student:attack', (v) => { if (room && player) { touch(); attack(room, player, v); } });
 
   socket.on('chat', (text) => {
     if (!room) return;

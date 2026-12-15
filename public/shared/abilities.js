@@ -31,6 +31,23 @@
   const TIRED_UNTIL = 0.3;      // 체력이 바닥나면 이만큼(비율) 찰 때까지 못 달림
   const TIRED_SLOW = 0.8;       // 지쳤을 때 걷기 속도 배율
 
+  // 유형별 스킬 (K 키). dur: 효과가 이어지는 시간(초)
+  const SKILLS = {
+    normal:   { id: 'cheer', icon: '📣', name: '응원 함성', dur: 0,   desc: '내 주변 우리 팀원들과 나의 체력이 한 번에 가득 차요.' },
+    sprinter: { id: 'dash',  icon: '💨', name: '질주',     dur: 3,   desc: '3초 동안 체력이 줄지 않고 최고 속도로 달려요.' },
+    guard:    { id: 'wall',  icon: '🧱', name: '바리케이드', dur: 5, desc: '바라보는 쪽에 5초 동안 벽을 세워 길을 막아요.' },
+    squirrel: { id: 'hide',  icon: '🫥', name: '숨기',     dur: 4,   desc: '4초 동안 상대 화면에서 흐릿해지고 이름표가 사라져요. 잡기를 하면 풀려요.' },
+    jumper:   { id: 'super', icon: '🚀', name: '슈퍼 점프', dur: 0,  desc: '높은 장애물도 넘어 아주 멀리 뛰어요.' },
+    marathon: { id: 'track', icon: '🔍', name: '추적',     dur: 5,   desc: '5초 동안 미니맵에 가장 가까운 상대 3명이 보여요.' },
+  };
+  const SKILL_CD = 60;          // 스킬 다시 쓰기까지(초)
+  const SKILL_FIRST = 30;       // 경기 시작 뒤 처음 쓸 수 있을 때까지(초)
+  const CHEER_RANGE = 230;      // 응원 함성이 닿는 거리
+  const SUPER_JUMP = { dist: 2.2, time: 0.5 }; // 슈퍼 점프: 거리 배율, 공중에 떠 있는 시간
+  const RADAR_EVERY = 15, RADAR_SHOW = 2;      // 레이더: 15초마다 2초 동안 상대 위치 표시
+
   const get = (id) => TYPES[id] || TYPES.normal;
-  return { TYPES, CHOOSABLE, MODES, JUMP_TIME, JUMP_COST, TIRED_UNTIL, TIRED_SLOW, get };
+  const skillOf = (id) => SKILLS[id] || SKILLS.normal;
+  return { TYPES, CHOOSABLE, MODES, JUMP_TIME, JUMP_COST, TIRED_UNTIL, TIRED_SLOW, get,
+    SKILLS, SKILL_CD, SKILL_FIRST, CHEER_RANGE, SUPER_JUMP, RADAR_EVERY, RADAR_SHOW, skillOf };
 });
