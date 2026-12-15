@@ -159,8 +159,18 @@ for(let side of ['l','r']){
  let axis=new T.Vector3(0,0,1).applyQuaternion(b.parent.getWorldQuaternion(new T.Quaternion()).invert())
  rest[nodes.indexOf(b)].premultiply(new T.Quaternion().setFromAxisAngle(axis,side==='l'?-1.31:1.31))
 }
+const arms=['l','r'].map((side,i)=>{
+ const b=byName['upperarm_'+side];
+ const axis=new T.Vector3(0,0,1).applyQuaternion(b.parent.getWorldQuaternion(new T.Quaternion()).invert());
+ return {b,axis,sign:i?-1:1,base:rest[nodes.indexOf(b)]}
+})
 let phase=0,blend=0
-return {model:g,attach(name,m){const bone=byName[name];g.updateWorldMatrix(true,true);m.position.add(bone.getWorldPosition(new T.Vector3()));bone.attach(m)},update(dist,dt,close,alive){
+return {model:g,cheer(t){
+ for(const {b,axis,sign,base} of arms){
+   const angle=2.28+.31*Math.sin(t*7+sign*.48)+.09*Math.sin(t*12)
+   b.quaternion.setFromAxisAngle(axis,sign*angle).multiply(base)
+ }
+},attach(name,m){const bone=byName[name];g.updateWorldMatrix(true,true);m.position.add(bone.getWorldPosition(new T.Vector3()));bone.attach(m)},update(dist,dt,close,alive){
  near.visible=close;far.visible=!close
  let move=alive&&dist>.05&&dist<80
  blend=T.MathUtils.lerp(blend,move?1:0,Math.min(1,dt*14))

@@ -1,6 +1,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
-  const socket = io();
+  const socket = io({auth:{wire:StateWire.version}});const classroom=Classroom(socket,true);
+  const tv = BroadcastFeed(socket,StateWire.listen);
   const TEAM = ['파랑 팀', '빨강 팀', '관전·심판'];
   const FIELDS = ['maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly', 'bodyBlock', 'abilityMode', 'radar', 'shrink', 'skills'];
 
@@ -72,7 +73,7 @@
   socket.on('room', (r) => { room = r; updateUI(); });
   socket.on('cards', (c) => { cards = c; updateUI(); });
   socket.on('pending', (c, note) => { pending = c; if (!c) swapSel = null; updateUI(); if (note) alert(note); });
-  socket.on('state', (s) => { state = s; });
+  StateWire.listen(socket, (s) => { state = s; });
   const bursts = [];
   socket.on('skill', (b) => { bursts.push({ ...b, t0: performance.now() }); while (bursts.length > 12) bursts.shift(); });
   socket.on('reset', () => { cards = {}; state = null; galleryDone = false; });
@@ -252,7 +253,7 @@
 
   function frame() {
     requestAnimationFrame(frame);
-    if (!room) return;
+    if (!room || tv.embedded()) return;
     const map = Maps.buildMap(room.settings.mapId, room.settings.mapSize);
     const key = map.id + map.W;
     if (key !== sizedFor) { scale = Render.fitCanvas(cv, map); sizedFor = key; }
@@ -288,6 +289,6 @@
   function setMusicBtn() { $('musicBtn').textContent = Music.isOn() ? '🔊 음악' : '🔇 음악'; $('musicBtn').classList.toggle('on', Music.isOn()); }
   Music.init('teacher', true);
   setMusicBtn();
-  $('musicBtn').onclick = () => { Music.toggle(); setMusicBtn(); if (room) Music.update(room.phase, state ? state.timeLeft : null); };
-  setInterval(() => { if (room) Music.update(room.phase, state ? state.timeLeft : null); }, 250);
+  $('musicBtn').onclick = () => { Music.toggle(); setMusicBtn(); if (room) Music.update(room.paused?"lobby":room.phase, state ? state.timeLeft : null); };
+  setInterval(() => { if (tv.active()) { const f=tv.read(); if(f?.room.phase!=='ended')Music.update(!f || f.room.paused ? 'lobby':f.room.phase,f?.state?.timeLeft); return; } if (room) Music.update(room.paused?"lobby":room.phase, state ? state.timeLeft : null); }, 250);
 })();

@@ -3,6 +3,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const assert = require('assert');
 const { io } = require('socket.io-client');
+const wire=require('../public/shared/state-wire');
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const servers = [];
@@ -25,11 +26,11 @@ async function makeRoom(URL, settings) {
     teacher.emit('teacher:create', settings);
   });
   const mk = async (name, type) => {
-    const s = io(URL);
+    const s = io(URL,{auth:{wire:wire.version}});
     s.on('you', y => { s.me = y; }); // 들어가자마자 오는 정보를 놓치지 않게 먼저 듣기
     await new Promise(r => s.emit('student:join', { code, name }, r));
     for (let i = 0; i < 40 && !s.me; i++) await wait(25);
-    s.on('state', st => { s.state = st; });
+    wire.listen(s, st => { s.state = st; });
     s.fights = []; s.on('fight', f => s.fights.push(f));
     s.waits = []; s.on('skillwait', n => s.waits.push(n));
     s.skills = []; s.on('skill', b => s.skills.push(b));

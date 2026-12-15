@@ -1,0 +1,25 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>택틱스 · 시상식 미리보기</title>
+<link rel="stylesheet" href="/broadcast.css">
+<style>
+body{display:flex;flex-direction:column;justify-content:center;gap:2vh}
+main{display:grid;grid-template-columns:1fr;place-content:center;height:min(70vh,52vw);text-align:center;background:#0c1931}
+nav{justify-content:center;flex-wrap:wrap;font-size:clamp(13px,1.4vw,20px)}
+h1{font-size:clamp(18px,3vw,40px);color:#ffe69e}p{color:#adc4e5;font-size:clamp(12px,1.4vw,18px);margin:0}
+</style>
+<main><h1>택틱스 · 시상식 미리보기</h1><p>아래에서 결과를 선택하면 예시 선수와 함께 12초간 시상식이 재생됩니다.</p>
+<div id="ceremony" hidden><canvas id="festival"></canvas><canvas id="victors"></canvas></div></main>
+<nav><button id="blue">파랑 팀 승리</button><button id="red">빨강 팀 승리</button><button id="draw">무승부</button><button id="sound"></button><button id="replay" hidden>다시 보기</button></nav>
+<script src="/shared/looks.js"></script><script src="/shared/render.js"></script><script src="/shared/music.js"></script><script src="/view3d.js"></script><script src="/ceremony.js"></script>
+<script>
+const get=id=>document.getElementById(id);
+Music.init('podiumDemo',true);
+function sound(){get('sound').textContent=Music.isOn()?'음악 끄기':'음악 켜기'}
+get('sound').onclick=()=>{Music.toggle();sound();if(Music.isOn()&&!get('ceremony').hidden)Music.ceremony()};sound();
+const scene=Ceremony({celebrate:()=>Music.ceremony(),stop:()=>Music.endFinale()});
+const players='하린 민재 지우 선우 수빈 지민 서윤 준서 하늘 도윤 윤호 예린 지안 유진 지원 지호 연우 하준 예은 시우 지윤 서우 다은 주원 민서'.split(' ').map((name,id)=>({name,id,team:id%2,look:Looks.random()}));
+let round=0;
+for(const [id,winner] of [['blue',0],['red',1],['draw',null]])get(id).onclick=()=>scene.sync({phase:'ended',round:++round,winner,players});
+function draw(){scene.paint();requestAnimationFrame(draw)}
+draw();
+</script></html>

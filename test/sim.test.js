@@ -27,8 +27,6 @@ const fail = (e) => { console.error('실패:', e.message || e); srv.kill(); proc
   const studs = [];
   for (const n of names) {
     const s = io(URL);
-    const res = await new Promise(r => s.emit('student:join', { code, name: n, look: { skin: 2, hair: 99 } }, r));
-    assert.ok(res.ok, '입장 실패: ' + JSON.stringify(res));
     s.me = null; s.state = null; s.leak = false;
     s.on('you', y => { s.me = y; });
     s.duels = []; s.fights = []; s.team = null;
@@ -36,6 +34,8 @@ const fail = (e) => { console.error('실패:', e.message || e); srv.kill(); proc
     s.on('fight', f => s.fights.push(f));
     s.on('team', info => { s.team = info; });
     s.on('state', st => { s.state = st; if (st.players.some(p => 'card' in p)) s.leak = true; });
+    const res = await new Promise(r => s.emit('student:join', { code, name: n, look: { skin: 2, hair: 99 } }, r));
+    assert.ok(res.ok, '입장 실패: ' + JSON.stringify(res));
     studs.push(s);
   }
   const dup = await new Promise(r => io(URL).emit('student:join', { code, name: '가' }, r));

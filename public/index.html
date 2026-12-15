@@ -19,7 +19,7 @@
     <div class="dress">
       <div class="preview">
         <canvas id="pv" width="200" height="250"></canvas>
-        <button id="rand" class="ghost">🎲 아무거나</button>
+        <canvas hidden id="model" aria-label="드래그하면 회전하는 선수"></canvas><div hidden id="closet"><button id="spin">앞뒤</button> <button id="zoomLook">확대</button> <button id="teamSample">파랑 팀</button></div><small id="modelStatus">3D 준비 중 · 먼저 꾸밀 수 있어요</small><button id="rand" class="ghost">🎲 무작위 꾸미기</button>
       </div>
       <div class="parts" id="parts"></div>
     </div>
@@ -29,7 +29,10 @@
 </div>
 
 <div id="game" class="game hidden">
-  <div class="stage" id="stage">
+  <div class="playArea">
+    <div id="teamStrip" class="hidden" aria-label="우리 팀 카드"></div>
+    <div class="stage" id="stage">
+    <div id="peekCard" class="hidden" aria-live="polite"></div>
     <canvas id="cv"></canvas>
     <div class="overlay"><div class="msg hidden" id="ovl"></div></div>
     <div class="joy hidden" id="joy"><div class="knob" id="knob"></div></div>
@@ -38,11 +41,11 @@
     <button class="atk hidden" id="atk">잡기!</button>
     <button class="mbtn skill hidden" id="skillBtn">스킬</button>
     <div class="kfeed" id="kfeed"></div>
-    <div class="bench hidden" id="bench"></div>
+    
     <button class="revealBtn hidden" id="revealBtn">🃏 모든 카드 보기</button>
     <div class="gallery hidden" id="gallery"></div>
   </div>
-  <div class="side">
+  </div><div class="side">
     <section class="topbar">
       <div>
         <div class="muted" id="phaseLabel">대기 중</div>
@@ -86,6 +89,7 @@
 </div>
 
 <script src="/socket.io/socket.io.js"></script>
+<script src="/shared/state-wire.js"></script>
 <script src="/shared/rules.js"></script>
 <script src="/shared/maps.js"></script>
 <script src="/shared/looks.js"></script>
@@ -97,6 +101,6 @@
 <script src="/shared/music.js"></script>
 <script src="/view3d.js"></script>
 <script src="/sound.js"></script>
-<script src="/student.js"></script>
+<script src="/classroom.js"></script><script src="/student.js?v=83"></script>
 </body>
 </html>

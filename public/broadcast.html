@@ -1,0 +1,24 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>택틱스 · 경기 중계</title><link rel="stylesheet" href="/broadcast.css"></head>
+<body>
+<header>
+ <div class="club blue"><strong>파랑 팀</strong><span id="score0"></span></div>
+ <div class="clock"><small id="phase">중계 준비</small><b id="time">--:--</b></div>
+ <div class="club red"><span id="score1"></span><strong>빨강 팀</strong></div>
+</header>
+<main>
+ <div id="ceremony" hidden><canvas id="festival"></canvas><canvas id="victors"></canvas></div>
+ <aside class="blue"><h3 id="title0"></h3><div id="team0"></div></aside>
+ <section id="field"><canvas id="map"></canvas>
+ <div id="tag"></div><div id="focus" hidden></div><div id="awards" hidden></div><div id="notice">중계 연결 중</div></section>
+ <aside class="red"><h3 id="title1"></h3><div id="team1"></div></aside>
+</main>
+<footer><div id="news">경기를 준비하고 있습니다</div><div id="leaders"></div></footer>
+<nav>
+ <strong>TACTICS <i>TV</i></strong><span id="venue"></span>
+ <button id="replay" hidden>시상식 다시 보기</button><button id="mode">3D 항공</button><button id="auto" aria-pressed="true">자동 확대 켜짐</button>
+ <select id="delay" aria-label="중계 지연"><option value="0">실시간</option><option value="3">3초 지연</option><option value="5" selected>5초 지연</option><option value="10">10초 지연</option></select>
+ <button id="pause">정지·재개 P</button><button id="full">전체화면 F</button><button id="exit">닫기 B</button>
+</nav>
+<script src="/shared/rules.js"></script><script src="/shared/maps.js"></script><script src="/shared/looks.js"></script><script src="/shared/abilities.js"></script><script src="/shared/physics.js"></script><script src="/shared/props.js"></script><script src="/shared/render.js"></script><script src="/view3d.js"></script>
+<script src="/ceremony.js"></script><script src="/broadcast.js"></script></body></html>

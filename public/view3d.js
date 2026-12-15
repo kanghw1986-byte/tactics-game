@@ -152,6 +152,10 @@
     this.fps = 0; this.frames = 0; this.fpsT = performance.now(); this.lastT = performance.now();
     this.size = { w: 0, h: 0 };
   }
+  View.prototype.screenPoint = function(x,y,h=0){
+    const v=new THREE.Vector3(x,h,y).project(this.camera);
+    return [(v.x+1)*this.size.w/2,(1-v.y)*this.size.h/2];
+  };
   View.prototype.show = function (on) { this.canvas.style.display = on ? '' : 'none'; };
   // 1인칭에서 앞·오른쪽 방향 (게임 좌표)
   View.prototype.forward = function () { return { x: Math.sin(this.yaw), y: -Math.cos(this.yaw) }; };
@@ -267,7 +271,7 @@
       seen.add(p.id);
       let c = this.chars.get(p.id);
       const lookKey = p.t+":"+d.numbers[p.id]+":"+JSON.stringify(d.looks[p.id] || {});
-      if (c && c.lookKey !== lookKey) { this.scene.remove(c.g);c.athlete.dispose();c.tag.material.map?.dispose();c.tag.material.dispose();c.ring.material.dispose();c.ring.geometry.dispose();c.parts.forEach(m=>m.material.dispose()); c = null; }
+      if (c && c.lookKey !== lookKey) { release(c); c = null; }
       if (!c) { c = makeChar(d.looks[p.id],p.t,d.numbers[p.id]||0); c.lookKey = lookKey; this.chars.set(p.id, c); this.scene.add(c.g); }
       const ty = p.ty || (d.types && d.types[p.id]) || 'normal';
       const A = window.Abilities ? Abilities.get(ty) : { radius: 14 };
@@ -282,7 +286,10 @@
       c.jy += ((p.j ? 34 : 0) - c.jy) * 0.35;
       c.g.position.set(p.x, 0, p.y);
       c.body.position.y = c.jy;
-      if (p.fx || p.fy) c.body.rotation.y = Math.atan2(p.fx, p.fy);
+      if(p.fx||p.fy){
+        const angle=Math.atan2(p.fx,p.fy),delta=angle-c.body.rotation.y
+        c.body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(c.faced?Math.min(1,dt*16):1);c.faced=true
+      }
       c.body.rotation.z = p.a ? 0 : 1.2; // 아웃되면 옆으로 누움
       const enemyView = d.myTeam === 0 || d.myTeam === 1 ? p.t !== d.myTeam : false;
       const hidden = p.a && p.e === 'hide';
@@ -303,12 +310,12 @@
         tex.colorSpace = THREE.SRGBColorSpace;
         c.tag.material.map = tex; c.tag.material.needsUpdate = true;
       }
-      c.tag.visible = !(hidden && enemyView);
+      c.tag.visible = !d.air && !(hidden && enemyView);
       const ts=fps?Math.min(1,Math.max(.37,Math.hypot(mine.x-p.x,mine.y-p.y)/240)):1
       c.tag.scale.set(78*ts/k,49*ts/k,1);
       c.tag.position.set(0, (below ? 94 : 84) + c.jy / k, 0);
     }
-    for (const [id, c] of this.chars) if (!seen.has(id)) { this.scene.remove(c.g);c.athlete.dispose();c.tag.material.map?.dispose();c.tag.material.dispose();c.ring.material.dispose();c.ring.geometry.dispose();c.parts.forEach(m=>m.material.dispose()); this.chars.delete(id); }
+    for (const [id, c] of this.chars) if (!seen.has(id)) { release(c); this.chars.delete(id); }
 
     // 카메라
     const cam = this.camera;
@@ -316,20 +323,30 @@
       if (cam.fov !== 72) { cam.fov = 72; cam.updateProjectionMatrix(); }
       const f = this.forward();
       const jy = this.chars.get(d.meId) ? this.chars.get(d.meId).jy : 0;
-      cam.position.set(mine.x, EYE + jy, mine.y);
+      const speed=this.previous?Math.hypot(mine.x-this.previous.x,mine.y-this.previous.y):0
+      this.previous={x:mine.x,y:mine.y}
+      this.stride=(this.stride||0)+Math.min(speed,8)*.062
+      const sway=speed>.1&&!mine.j&&!matchMedia('(prefers-reduced-motion: reduce)').matches?Math.sin(this.stride)*.64:0
+      cam.position.set(mine.x,EYE+jy+sway,mine.y);
       cam.rotation.set(this.pitch,-this.yaw,0,'YXZ');
       this.camPos = null;
     } else {
       if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
       let tx, tz, height, back;
-      if (d.follow && mine) { tx = mine.x; tz = mine.y; height = 560; back = 470; }
+      if (d.air) {
+        const a=d.air;
+        tx=a.x; tz=a.y;
+        height=Math.max(map.H*1.17,map.W/cam.aspect*1.24)/a.zoom;
+        back=height*(.32+.12*(a.zoom-1));
+        if(cam.far<height*3){cam.far=height*3;cam.updateProjectionMatrix();}
+      } else if (d.follow && mine) { tx = mine.x; tz = mine.y; height = 560; back = 470; }
       else { // 전체 지도가 보이게
         tx = map.W / 2; tz = map.H / 2;
         height = Math.max(map.H * 0.95, map.W / cam.aspect * 0.9); back = height * 0.62;
       }
       const want = { x: tx, y: height, z: tz + back, tz };
       const c = this.camPos;
-      if (!c || Math.abs(c.y - want.y) > 1) this.camPos = want;
+      if (d.air || !c || Math.abs(c.y - want.y) > 1) this.camPos = want;
       else { c.x += (want.x - c.x) * 0.2; c.z += (want.z - c.z) * 0.2; c.tz += (want.tz - c.tz) * 0.2; }
       const p = this.camPos;
       cam.position.set(p.x, p.y, p.z);
@@ -338,5 +355,62 @@
     this.renderer.render(this.scene, cam);
   };
 
-  window.View3D = { supported, create, load };
+    function release(c){
+    if(!c)return
+    c.g.removeFromParent();c.athlete.dispose();c.tag.material.map?.dispose();c.tag.material.dispose();c.ring.material.dispose();c.ring.geometry.dispose();c.parts.forEach(m=>m.material.dispose())
+  }
+  async function fitting(canvas){
+    await load();shapes()
+    const T=THREE,renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
+    renderer.setSize(480,552,false)
+    const scene=new T.Scene(),cam=new T.PerspectiveCamera(34,480/552,.1,400)
+    const sun=new T.DirectionalLight(0xfff3dc,1.8);sun.position.set(4,6,7)
+    const rim=new T.DirectionalLight(0xbce7ff,2);rim.position.set(-4,4,-4)
+    scene.add(new T.HemisphereLight(0xffffff,0xf1dbc5,1.85),sun,rim)
+    let c,angle=-.24,close=false,drag=null,key=''
+    function paint(){
+      if(!c)return
+      c.body.rotation.y=angle
+      cam.position.set(0,close?51:32,close?64:124)
+      renderer.render(scene,cam)
+    }
+    canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.clientX}
+    canvas.onpointermove=e=>{if(drag===null)return;angle+=(e.clientX-drag)*.018;drag=e.clientX;paint()}
+    canvas.onlostpointercapture=()=>drag=null
+    return {turn(){angle+=Math.PI;paint()},zoom(){close=!close;paint();return close},show(look,team,num){
+      let next=JSON.stringify([look,team,num]);if(key===next)return
+      release(c);c=makeChar(look,team,num);key=next
+      c.tag.visible=c.ring.visible=false;c.athlete.update(0,0,true,true)
+      scene.add(c.g);paint()
+    }}
+  }
+
+  // 한 번의 렌더링으로 전원 시상식. 정면 직교 카메라의 단위는 화면 픽셀.
+  async function podium(canvas,people){
+    await load();shapes();
+    const T=THREE,renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true});
+    const scene=new T.Scene(),cam=new T.OrthographicCamera(0,1,0,-1,1,2000);
+    cam.position.z=900;
+    const sun=new T.DirectionalLight(0xfff2d5,2.1);sun.position.set(4,6,7);
+    const rim=new T.DirectionalLight(0xdbeaff,2.7);rim.position.set(-4,4,-5);
+    scene.add(new T.HemisphereLight(0xffffff,0xffeece,1.9),sun,rim);
+    const chars=people.map(p=>{
+      const c=makeChar(p.look,p.team,p.index);
+      c.tag.visible=c.ring.visible=false;c.athlete.update(0,0,true,true);scene.add(c.g);return c;
+    });
+    let width,height;
+    return {paint(w,h,spots,t){
+      if(width!==w||height!==h){
+        width=w;height=h;renderer.setSize(w,h,false);cam.right=w;cam.bottom=-h;cam.updateProjectionMatrix();
+      }
+      chars.forEach((c,i)=>{
+        const p=spots[i];c.g.scale.setScalar(p.unit);
+        c.g.position.set(p.x,-p.y+p.lift,0);
+        c.body.rotation.y=.12*Math.sin(3*t+i);c.body.rotation.z=.04*Math.sin(t*6+i);
+        c.athlete.cheer(t+i*.27);
+      });
+      renderer.render(scene,cam);
+    },dispose(){chars.forEach(release);renderer.dispose();renderer.forceContextLoss()}};
+  }
+  window.View3D = { podium, fitting, supported, create, load };
 })();
