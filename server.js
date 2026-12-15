@@ -491,16 +491,32 @@ function botThink(room, p, now) {
   }
   const z = room.zoneStart ? Physics.zoneRect(map, room.zoneStart, now) : null;
   const area = z || { x0: 60, y0: 60, x1: map.W - 60, y1: map.H - 60 };
-  const careful = p.card.type === 'king' || p.card.type === 'mine' || b.brave < 0.3;
+  const king = p.card.type === 'king';
+  const careful = king || p.card.type === 'mine' || b.brave < 0.3;
   let tx, ty, run = false;
-  if (foe && fd < 300 && careful) { // 도망
-    tx = p.x + (p.x - foe.x) * 2; ty = p.y + (p.y - foe.y) * 2; run = st > 0.2;
-  } else if (foe && fd < 360 && !careful) { // 쫓아가서 잡기
-    tx = foe.x; ty = foe.y; run = st > 0.35;
-    if (fd < p.r + foe.r + ATTACK_REACH && Math.random() < 0.35) attack(room, p, null);
+  // 쫓기는 한 사람을 4초까지만 쫓고, 그다음 3초는 쉼 (사람처럼 지치고 포기함)
+  if (b.chase && (b.chase !== (foe && foe.id) || now > b.chaseEnd)) { if (now > b.chaseEnd) b.restUntil = now + 3000; b.chase = null; }
+  const canChase = foe && fd < 280 && !careful && now > (b.restUntil || 0);
+  if (foe && fd < (king ? 480 : 300) && careful) { // 도망 (왕은 더 일찍 피함): 8방향 중 상대에게서 가장 멀어지는 열린 곳으로
+    let best = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const ang = i * Math.PI / 4, cx = p.x + Math.cos(ang) * 220, cy = p.y + Math.sin(ang) * 220;
+      let score = Math.hypot(cx - foe.x, cy - foe.y);
+      if (cx < area.x0 || cx > area.x1 || cy < area.y0 || cy > area.y1) score -= 400;   // 벽·빨간 구역 쪽은 피함
+      if (blocked(p.x + Math.cos(ang) * 60, p.y + Math.sin(ang) * 60, obstaclesOf(room), p.r)) score -= 300;
+      if (score > best) { best = score; tx = cx; ty = cy; }
+    }
+    run = st > 0.15;
+  } else if (canChase) { // 쫓아가서 잡기
+    if (!b.chase) { b.chase = foe.id; b.chaseEnd = now + 4000; }
+    tx = foe.x; ty = foe.y; run = b.brave > 0.75 && st > 0.5; // 대부분은 걸어서 쫓음 (도망가는 쪽이 달리면 빠져나갈 수 있게)
+    if (fd < p.r + foe.r + ATTACK_REACH && Math.random() < 0.3) attack(room, p, null);
   } else { // 돌아다니기
     if (b.wx === null || Math.hypot(b.wx - p.x, b.wy - p.y) < 40 || now > b.wUntil) {
-      b.wx = area.x0 + Math.random() * (area.x1 - area.x0); b.wy = area.y0 + Math.random() * (area.y1 - area.y0);
+      // 왕 봇은 우리 편 쪽 1/3 안에서만 돌아다님
+      const x0 = king && !z ? (p.team === 0 ? area.x0 : area.x1 - (area.x1 - area.x0) / 3) : area.x0;
+      const x1 = king && !z ? (p.team === 0 ? area.x0 + (area.x1 - area.x0) / 3 : area.x1) : area.x1;
+      b.wx = x0 + Math.random() * (x1 - x0); b.wy = area.y0 + Math.random() * (area.y1 - area.y0);
       b.wUntil = now + 4000 + Math.random() * 5000;
     }
     tx = b.wx; ty = b.wy; run = st > 0.8 && Math.random() < 0.3;

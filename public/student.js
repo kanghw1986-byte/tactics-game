@@ -51,7 +51,7 @@
   // ---------- 입장 ----------
   const params = new URLSearchParams(location.search);
   $('code').value = params.get('code') || localStorage.getItem('tactics:lastCode') || '';
-  $('name').value = localStorage.getItem('tactics:name') || '';
+  $('name').value = params.get('name') || localStorage.getItem('tactics:name') || '';
 
   function showGame() {
     $('join').classList.add('hidden'); $('game').classList.remove('hidden');
@@ -595,7 +595,7 @@
         .catch(() => { v3Loading = false; flash('3D 화면을 불러오지 못했어요. 2D로 할게요.'); viewMode = '2d'; setViewBtn(); });
     }
     if (quiet) return;
-    if (mode === 'fps') flash('👀 1인칭: W 앞 · S 뒤 · A/D 옆걸음 · ←/→(Q/E) 돌기 · 화면을 끌어도 돌아요');
+    if (mode === 'fps') flash('👀 1인칭: 화면을 클릭하면 마우스로 둘러봐요 · 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬');
     else flash(mode === 'tilt' ? '🧊 3D 화면' : '🗺️ 2D 화면');
   }
   $('viewBtn').onclick = () => { setView(viewMode === '2d' ? 'tilt' : viewMode === 'tilt' ? 'fps' : '2d'); $('viewBtn').blur(); };
@@ -609,9 +609,43 @@
   function turnDir() {
     return (keys.has('ArrowRight') || keys.has('KeyE') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyQ') ? 1 : 0);
   }
-  // 1인칭: 화면을 끌어서 돌아보기 (마우스·터치패드·터치)
+  // 1인칭 마우스: 화면을 한 번 누르면 마우스로 둘러보기(포인터 잠금) → 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬 · Esc 풀기
+  // 마우스 잠금이 안 되는 기기: 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬 · 왼쪽 버튼을 누른 채 끌면 돌아보기
+  const mouseLocked = () => document.pointerLockElement === cv;
+  let mouseDrag = null;
+  cv.addEventListener('contextmenu', (e) => { if (viewMode === 'fps') e.preventDefault(); });
+  cv.addEventListener('mousedown', (e) => {
+    if (!fpsActive()) return;
+    e.preventDefault();
+    if (mouseLocked()) {
+      if (e.button === 0) doAttack();
+      else if (e.button === 2) doSkill();
+      return;
+    }
+    if (e.button === 2) { doSkill(); return; }
+    if (e.button !== 0) return;
+    mouseDrag = { x: e.clientX, moved: 0 };
+    try { const r = cv.requestPointerLock && cv.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (err) { /* 잠금이 안 되면 끌어서 돌아보기 */ }
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!v3) return;
+    if (mouseLocked()) { v3.yaw += e.movementX * 0.0035; return; }
+    if (mouseDrag && (e.buttons & 1)) {
+      const dx = e.clientX - mouseDrag.x;
+      v3.yaw += dx * 0.006; mouseDrag.moved += Math.abs(dx); mouseDrag.x = e.clientX;
+    }
+  });
+  document.addEventListener('mouseup', (e) => {
+    if (e.button !== 0 || !mouseDrag) return;
+    const d = mouseDrag; mouseDrag = null;
+    if (!mouseLocked() && d.moved < 6 && fpsActive()) doAttack(); // 잠금 없이 살짝 누른 것 = 잡기
+  });
+  // 터치: 화면을 끌어서 돌아보기
   let lookDrag = null;
-  cv.addEventListener('pointerdown', (e) => { if (!fpsActive()) return; lookDrag = { id: e.pointerId, x: e.clientX }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointerdown', (e) => {
+    if (!fpsActive() || e.pointerType === 'mouse') return;
+    lookDrag = { id: e.pointerId, x: e.clientX }; cv.setPointerCapture(e.pointerId);
+  });
   cv.addEventListener('pointermove', (e) => {
     if (!lookDrag || e.pointerId !== lookDrag.id || !v3) return;
     v3.yaw += (e.clientX - lookDrag.x) * 0.006; lookDrag.x = e.clientX;
@@ -623,6 +657,7 @@
     const { dpr, w, h } = view;
     const playing = room.phase === 'play' || room.phase === 'strategy';
     if (fpsSync && mine && mine.a && playing) { v3.faceTo(mine.fx, mine.fy); fpsSync = false; }
+    if (mouseLocked() && !fpsActive()) document.exitPointerLock(); // 아웃되거나 경기가 끝나면 마우스를 풀어 줌
     if (!playing) fpsSync = true;
     const cards = {};
     if (reveal) Object.assign(cards, reveal);
@@ -654,6 +689,13 @@
         const blink = mine.tr && Math.floor(Date.now() / 250) % 2;
         ctx.fillStyle = mine.tr ? (blink ? '#ff5252' : '#b71c1c') : mine.st > 50 ? '#4caf50' : mine.st > 25 ? '#ffc107' : '#ff7043';
         ctx.fillRect(bx, by, bw * Math.max(0, Math.min(100, mine.st)) / 100, 10);
+      }
+      if (viewMode === 'fps' && mine.a) { // 1인칭 마우스 안내
+        const tip = mouseLocked() ? '🖱️ 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬 · Esc 마우스 풀기' : '🖱️ 화면을 클릭하면 마우스로 둘러봐요 · 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬';
+        ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(tip).width + 20;
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.roundRect(w / 2 - tw / 2, h - 58, tw, 24, 10); ctx.fill();
+        ctx.fillStyle = mouseLocked() ? '#e0e0e0' : '#ffd54f'; ctx.fillText(tip, w / 2, h - 46);
       }
       if (viewMode === 'fps' && mine.a) { // 가운데 조준점
         ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2;

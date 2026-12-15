@@ -143,6 +143,8 @@
   $('endBtn').onclick = () => { if (confirm('지금 경기를 끝낼까요? 살아남은 비율이 높은 팀이 이깁니다.')) socket.emit('teacher:end'); };
   $('lobbyBtn').onclick = () => socket.emit('teacher:lobby');
   $('shuffleBtn').onclick = () => socket.emit('teacher:shuffleTeams');
+  // 선생님도 새 탭에서 학생으로 들어가 직접 뛰어 보기 (방 코드·이름을 미리 채워 둠)
+  $('playSelfBtn').onclick = () => { if (room) window.open('/?code=' + room.code + '&name=' + encodeURIComponent('선생님'), '_blank', 'noopener'); };
   $('botAddBtn').onclick = () => socket.emit('teacher:addBots', 4);
   $('botClearBtn').onclick = () => socket.emit('teacher:clearBots');
   $('rotateBtn').onclick = () => socket.emit('teacher:rotateSpectator');
