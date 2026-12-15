@@ -26,8 +26,9 @@ async function makeRoom(URL, settings) {
   });
   const mk = async (name, type) => {
     const s = io(URL);
+    s.on('you', y => { s.me = y; }); // 들어가자마자 오는 정보를 놓치지 않게 먼저 듣기
     await new Promise(r => s.emit('student:join', { code, name }, r));
-    s.on('you', y => { s.me = y; });
+    for (let i = 0; i < 40 && !s.me; i++) await wait(25);
     s.on('state', st => { s.state = st; });
     s.fights = []; s.on('fight', f => s.fights.push(f));
     s.waits = []; s.on('skillwait', n => s.waits.push(n));
@@ -230,6 +231,32 @@ const towardMiddle = (p) => (p.y > 1000 ? -1 : 1);
     assert.ok(teacher.notes.length === 1, '선생님에게 다시 나누라는 안내');
     console.log('참가자가 바뀌면 미리 나눈 카드 지우기 확인');
     [teacher, ...s, late].forEach(x => x.close());
+  }
+
+  // ---------- 6. 연습 봇 ----------
+  {
+    const { teacher, mk } = await makeRoom(URL, { mapId: 'gym', mapSize: 'small', durationMin: 3, strategySec: 0, abilityMode: 'choose', shrink: false });
+    const me = await mk('나');
+    teacher.emit('teacher:addBots', 4); await wait(300);
+    teacher.emit('teacher:addBots', 4); await wait(300);
+    const bots = teacher.room.players.filter(p => p.name.startsWith('🤖봇'));
+    assert.strictEqual(bots.length, 8, '봇 8명 들어옴');
+    assert.strictEqual(new Set(bots.map(b => b.name)).size, 8, '봇 이름이 겹치지 않음');
+    teacher.emit('teacher:start'); await wait(500);
+    const first = {}; for (const p of me.state.players) first[p.id] = [p.x, p.y];
+    await wait(3000);
+    const moved = me.state.players.filter(p => p.id !== me.me.id && Math.hypot(p.x - first[p.id][0], p.y - first[p.id][1]) > 60);
+    assert.ok(moved.length >= 6, '봇들이 돌아다님: ' + moved.length);
+    // 봇끼리도 잡기를 해서 경기가 진행됨
+    let fights = 0;
+    for (let i = 0; i < 60 && !fights; i++) { await wait(500); fights = me.fights.length; }
+    assert.ok(fights > 0, '봇이 잡기를 함');
+    console.log(`연습 봇: ${moved.length}명 움직임, 대결 ${fights}번`);
+    teacher.emit('teacher:end'); await wait(200);
+    teacher.emit('teacher:lobby'); await wait(200);
+    teacher.emit('teacher:clearBots'); await wait(300);
+    assert.strictEqual(teacher.room.players.length, 1, '봇 빼기');
+    [teacher, me].forEach(x => x.close());
   }
 
   console.log('새 기능 테스트 통과');

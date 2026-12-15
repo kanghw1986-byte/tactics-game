@@ -539,6 +539,9 @@
     } else {
       zoom = fit; cx = map.W / 2; cy = map.H / 2; cam = null;
     }
+    const use3d = viewMode !== '2d' && v3;
+    if (v3) v3.show(!!use3d);
+    if (use3d) return frame3d(map, players, mine, looks, types, follow);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1d2330'; ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * (w / 2 - cx * zoom), dpr * (h / 2 - cy * zoom));
@@ -574,6 +577,94 @@
       ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1;
       ctx.strokeRect(w - mw - 12 + (cx - w / 2 / zoom) * sc, 12 + (cy - h / 2 / zoom) * sc, w / zoom * sc, h / zoom * sc);
     }
+    drawWarnings(mine, w, h, dpr);
+  }
+
+  // ---------- 3D 화면 (시험판): 2D / 3D(비스듬히) / 1인칭 ----------
+  const VIEW_NAMES = { '2d': '🗺️ 2D', tilt: '🧊 3D', fps: '👀 1인칭' };
+  let viewMode = localStorage.getItem('tactics:view') || '2d', v3 = null, v3Loading = false, fpsSync = true;
+  if (!VIEW_NAMES[viewMode]) viewMode = '2d';
+  function setViewBtn() { $('viewBtn').textContent = VIEW_NAMES[viewMode]; $('viewBtn').classList.toggle('on', viewMode !== '2d'); }
+  function setView(mode, quiet) {
+    if (mode !== '2d' && !View3D.supported()) { flash('이 기기에서는 3D 화면을 쓸 수 없어요. 2D로 할게요.'); mode = '2d'; }
+    viewMode = mode; localStorage.setItem('tactics:view', mode); setViewBtn();
+    if (mode === 'fps') fpsSync = true;
+    if (mode !== '2d' && !v3 && !v3Loading) {
+      v3Loading = true;
+      View3D.create($('stage')).then((v) => { v3 = v; v3Loading = false; v3.show(false); })
+        .catch(() => { v3Loading = false; flash('3D 화면을 불러오지 못했어요. 2D로 할게요.'); viewMode = '2d'; setViewBtn(); });
+    }
+    if (quiet) return;
+    if (mode === 'fps') flash('👀 1인칭: W 앞 · S 뒤 · A/D 옆걸음 · ←/→(Q/E) 돌기 · 화면을 끌어도 돌아요');
+    else flash(mode === 'tilt' ? '🧊 3D 화면' : '🗺️ 2D 화면');
+  }
+  $('viewBtn').onclick = () => { setView(viewMode === '2d' ? 'tilt' : viewMode === 'tilt' ? 'fps' : '2d'); $('viewBtn').blur(); };
+  setViewBtn();
+  if (viewMode !== '2d') setView(viewMode, true);
+  // 1인칭으로 움직이는 중인지 (살아 있고 경기 중일 때만)
+  function fpsActive() {
+    const r = myRaw();
+    return viewMode === 'fps' && !!v3 && !!r && r.a && !!room && (room.phase === 'play' || room.phase === 'strategy');
+  }
+  function turnDir() {
+    return (keys.has('ArrowRight') || keys.has('KeyE') ? 1 : 0) - (keys.has('ArrowLeft') || keys.has('KeyQ') ? 1 : 0);
+  }
+  // 1인칭: 화면을 끌어서 돌아보기 (마우스·터치패드·터치)
+  let lookDrag = null;
+  cv.addEventListener('pointerdown', (e) => { if (!fpsActive()) return; lookDrag = { id: e.pointerId, x: e.clientX }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!lookDrag || e.pointerId !== lookDrag.id || !v3) return;
+    v3.yaw += (e.clientX - lookDrag.x) * 0.006; lookDrag.x = e.clientX;
+  });
+  const lookEnd = (e) => { if (lookDrag && e.pointerId === lookDrag.id) lookDrag = null; };
+  cv.addEventListener('pointerup', lookEnd); cv.addEventListener('pointercancel', lookEnd);
+
+  function frame3d(map, players, mine, looks, types, follow) {
+    const { dpr, w, h } = view;
+    const playing = room.phase === 'play' || room.phase === 'strategy';
+    if (fpsSync && mine && mine.a && playing) { v3.faceTo(mine.fx, mine.fy); fpsSync = false; }
+    if (!playing) fpsSync = true;
+    const cards = {};
+    if (reveal) Object.assign(cards, reveal);
+    if (playing) trackExits(players);
+    const shown = playing ? players.filter(p => p.a) : players;
+    v3.place(cv, w, h);
+    v3.render({ map, players: shown, meId: me.id, myTeam: me.team, looks, types, cards, heads: playing ? headCards() : null,
+      state: playing ? state : null, mode: viewMode, follow, turn: fpsActive() ? turnDir() : 0 });
+    updateBench(playing);
+    showJump(mine);
+    // 위에 덮는 2D 그림: 미니맵 · 체력 · 안내
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (follow) {
+      const mw = Math.min(180, w * 0.32), mx = w - mw - 12, my = 12;
+      const enemies = !!(state && state.rv);
+      const track = mine && mine.e === 'track' ? nearestEnemies(players, mine, 3) : null;
+      const label = track ? '🔍 추적 중' : enemies ? (state.zone ? '📡 상대 위치 보임' : '📡 레이더') : '';
+      Render.drawMinimap(ctx, map, mx, my, mw, players, me.id, me.team, { enemies, track, zone: state && state.zone, label });
+      // 내가 보는 방향 화살표
+      const sc = mw / map.W, px = mx + mine.x * sc, py = my + mine.y * sc;
+      const f = viewMode === 'fps' ? v3.forward() : { x: mine.fx, y: mine.fy };
+      ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + f.x * 14, py + f.y * 14); ctx.stroke();
+      // 체력 막대 (화면 아래 가운데)
+      if (mine.a && typeof mine.st === 'number') {
+        const bw = Math.min(220, w * 0.4), bx = w / 2 - bw / 2, by = h - 26;
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 14);
+        const blink = mine.tr && Math.floor(Date.now() / 250) % 2;
+        ctx.fillStyle = mine.tr ? (blink ? '#ff5252' : '#b71c1c') : mine.st > 50 ? '#4caf50' : mine.st > 25 ? '#ffc107' : '#ff7043';
+        ctx.fillRect(bx, by, bw * Math.max(0, Math.min(100, mine.st)) / 100, 10);
+      }
+      if (viewMode === 'fps' && mine.a) { // 가운데 조준점
+        ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(w / 2 - 8, h / 2); ctx.lineTo(w / 2 + 8, h / 2); ctx.moveTo(w / 2, h / 2 - 8); ctx.lineTo(w / 2, h / 2 + 8); ctx.stroke();
+      }
+    }
+    // 오른쪽 아래: 화면 모드 · 초당 그림 수 (느린지 확인용)
+    ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(8, h - 24, 118, 18);
+    ctx.fillStyle = v3.fps >= 40 ? '#a5d6a7' : v3.fps >= 25 ? '#ffe082' : '#ff8a80';
+    ctx.fillText(VIEW_NAMES[viewMode] + ' 시험판 · ' + v3.fps + 'fps', 13, h - 11);
     drawWarnings(mine, w, h, dpr);
   }
 
@@ -614,7 +705,7 @@
     socket.emit('ping2', () => { rtt = rtt * 0.7 + (performance.now() - t0) * 0.3; });
   }, 2000);
   // 점검용: 개발자 도구에서 내 화면 위치·서버 위치·왕복 시간을 볼 수 있음
-  window.__tactics = { pred: () => pred && { x: pred.x, y: pred.y }, raw: () => myRaw(), rtt: () => rtt };
+  window.__tactics = { pred: () => pred && { x: pred.x, y: pred.y }, raw: () => myRaw(), rtt: () => rtt, view: () => viewMode, fps: () => (v3 ? v3.fps : 0), yaw: () => (v3 ? v3.yaw : 0) };
   function arenaObstacles(map) {
     const walls = (state && state.walls) || [];
     return walls.length ? map.obstacles.concat(walls.map(w => ({ shape: 'rect', x: w.x, y: w.y, w: w.w, h: w.h }))) : map.obstacles;
@@ -685,7 +776,7 @@
   const keys = new Set();
   let joyVec = { x: 0, y: 0 }, runBtn = false;
   const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
-  const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'];
+  const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE'];
   const myRaw = () => (state && me ? state.players.find(p => p.id === me.id) : null);
   function doJump() {
     const raw = myRaw();
@@ -706,20 +797,27 @@
     if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) doJump(); return; }
     if (e.code === 'KeyJ') { e.preventDefault(); if (!e.repeat) doAttack(); return; }
     if (e.code === 'KeyK') { e.preventDefault(); if (!e.repeat) doSkill(); return; }
+    if (e.code === 'KeyV') { e.preventDefault(); if (!e.repeat) $('viewBtn').click(); return; }
     if (MOVE_KEYS.includes(e.code)) { e.preventDefault(); keys.add(e.code); sendInput(); }
   });
   window.addEventListener('keyup', (e) => { keys.delete(e.code); sendInput(); });
   window.addEventListener('blur', () => { keys.clear(); runBtn = false; sendInput(); });
 
   function inputVec() {
+    const fp = fpsActive(); // 1인칭: ←/→는 몸을 돌리고, 움직임은 내가 보는 방향 기준
     let x = 0, y = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) x -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
+    if (keys.has('KeyA') || (!fp && keys.has('ArrowLeft'))) x -= 1;
+    if (keys.has('KeyD') || (!fp && keys.has('ArrowRight'))) x += 1;
     if (keys.has('KeyW') || keys.has('ArrowUp')) y -= 1;
     if (keys.has('KeyS') || keys.has('ArrowDown')) y += 1;
     const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || runBtn;
-    if (x || y) { const l = Math.hypot(x, y); return { x: x / l, y: y / l, run }; }
-    return { x: joyVec.x, y: joyVec.y, run };
+    let v = { x: joyVec.x, y: joyVec.y };
+    if (x || y) { const l = Math.hypot(x, y); v = { x: x / l, y: y / l }; }
+    if (fp && (v.x || v.y)) {
+      const f = v3.forward(); // 앞 = f, 오른쪽 = (-f.y, f.x)
+      v = { x: f.x * -v.y - f.y * v.x, y: f.y * -v.y + f.x * v.x };
+    }
+    return { x: v.x, y: v.y, run };
   }
   // 키를 누르거나 뗄 때 바로 보내고, 조이스틱용으로 0.05초마다도 확인
   let lastSent = '';
@@ -736,7 +834,7 @@
   $('cardHint').innerHTML = (touch
     ? '카드를 누르면 보이고, 다시 누르면 가려져요.<br>왼쪽 원: 이동 · 달리기 버튼(누르고 있기) · 점프 · 잡기<br>키보드: '
     : '카드를 누르면 보이고/가려져요.<br>') +
-    '<b>이동</b> W·A·S·D(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> J · <b>스킬</b> K';
+    '<b>이동</b> W·A·S·D(또는 방향키) · <b>달리기</b> Shift · <b>점프</b> 스페이스바 · <b>잡기</b> J · <b>스킬</b> K · <b>화면</b> V (2D·3D·1인칭)';
   const joy = $('joy'), knob = $('knob');
   let joyId = null;
   function joyMove(e) {

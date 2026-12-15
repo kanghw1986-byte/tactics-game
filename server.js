@@ -27,6 +27,8 @@ const SPEC = 2;                // 관전·심판 자리
 
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
+// 3D 화면용 무료 도구(Three.js) – 3D를 켠 학생만 내려받음
+app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
 app.get('/teacher', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher.html')));
 
 const server = http.createServer(app);
@@ -365,7 +367,7 @@ function attack(room, a, v) {
     }
     target = d; best = dist;
   }
-  if (!target) { io.to(a.socketId).emit('miss'); return; }
+  if (!target) { if (a.socketId) io.to(a.socketId).emit('miss'); return; }
 
   const r = Rules.resolve(a.card, target.card);
   const outs = [];
@@ -451,6 +453,76 @@ function useSkill(room, p) {
   io.to(room.code).emit('skill', { id: p.id, s: S.id, t: p.team, n });
 }
 
+// ---------- 연습 봇: 선생님이 넣으면 혼자서도 체험할 수 있음 ----------
+// 봇은 자기 카드만 알고(상대 카드는 모름) 돌아다니다가, 가까운 상대를 쫓거나 피함
+function addBots(room, n) {
+  let added = 0;
+  for (let i = 0; i < n; i++) {
+    if (room.players.size >= room.settings.maxPlayers) break;
+    let k = 1;
+    while ([...room.players.values()].some(x => x.name === '🤖봇' + k)) k++;
+    const n0 = members(room, 0).length, n1 = members(room, 1).length;
+    const p = {
+      id: newToken().slice(0, 8), token: newToken(), name: '🤖봇' + k, team: n0 <= n1 ? 0 : 1,
+      card: null, alive: true, x: 0, y: 0, fx: 1, fy: 0, input: { x: 0, y: 0 }, lastAttack: 0, safeUntil: 0,
+      type: room.settings.abilityMode === 'choose' ? Abilities.CHOOSABLE[Math.floor(Math.random() * Abilities.CHOOSABLE.length)] : 'normal',
+      r: RADIUS, mass: 1, look: Looks.random(), connected: true,
+      bot: { brave: Math.random(), next: 0, wx: null, wy: null, wUntil: 0, stuck: 0, lx: 0, ly: 0 },
+    };
+    room.players.set(p.id, p);
+    added++;
+  }
+  sendLobby(room);
+  return added;
+}
+function botThink(room, p, now) {
+  const b = p.bot;
+  if (room.phase !== 'play') { p.input = { x: 0, y: 0 }; return; }
+  if (now < b.next) return;
+  b.next = now + 150 + Math.random() * 150; // 사람처럼 조금씩 늦게 반응
+  const map = room.map, A = Abilities.get(p.type);
+  const st = p.st / A.stamina;
+  let foe = null, fd = Infinity;
+  for (const d of room.players.values()) {
+    if (d.team === p.team || d.team === SPEC || !d.alive) continue;
+    const dist = Math.hypot(d.x - p.x, d.y - p.y);
+    if (d.effect === 'hide' && dist > 120) continue; // 숨은 상대는 가까이 와야 알아챔
+    if (dist < fd) { fd = dist; foe = d; }
+  }
+  const z = room.zoneStart ? Physics.zoneRect(map, room.zoneStart, now) : null;
+  const area = z || { x0: 60, y0: 60, x1: map.W - 60, y1: map.H - 60 };
+  const careful = p.card.type === 'king' || p.card.type === 'mine' || b.brave < 0.3;
+  let tx, ty, run = false;
+  if (foe && fd < 300 && careful) { // 도망
+    tx = p.x + (p.x - foe.x) * 2; ty = p.y + (p.y - foe.y) * 2; run = st > 0.2;
+  } else if (foe && fd < 360 && !careful) { // 쫓아가서 잡기
+    tx = foe.x; ty = foe.y; run = st > 0.35;
+    if (fd < p.r + foe.r + ATTACK_REACH && Math.random() < 0.35) attack(room, p, null);
+  } else { // 돌아다니기
+    if (b.wx === null || Math.hypot(b.wx - p.x, b.wy - p.y) < 40 || now > b.wUntil) {
+      b.wx = area.x0 + Math.random() * (area.x1 - area.x0); b.wy = area.y0 + Math.random() * (area.y1 - area.y0);
+      b.wUntil = now + 4000 + Math.random() * 5000;
+    }
+    tx = b.wx; ty = b.wy; run = st > 0.8 && Math.random() < 0.3;
+  }
+  // 장애물에 막혀 못 움직이면 다른 쪽으로
+  const movedLittle = Math.hypot(p.x - b.lx, p.y - b.ly) < 3 && (p.input.x || p.input.y);
+  b.stuck = movedLittle ? b.stuck + 1 : 0;
+  b.lx = p.x; b.ly = p.y;
+  if (b.stuck >= 3) {
+    b.stuck = 0;
+    const ang = Math.random() * Math.PI * 2;
+    b.wx = p.x + Math.cos(ang) * 300; b.wy = p.y + Math.sin(ang) * 300; b.wUntil = now + 1500;
+    tx = b.wx; ty = b.wy;
+  }
+  if (z && Physics.outsideZone(p, z)) { tx = (z.x0 + z.x1) / 2; ty = (z.y0 + z.y1) / 2; run = true; }
+  tx = clamp(tx, 30, map.W - 30); ty = clamp(ty, 30, map.H - 30);
+  const dx = tx - p.x, dy = ty - p.y, l = Math.hypot(dx, dy);
+  p.input = l < 5 ? { x: 0, y: 0, run: false } : { x: dx / l, y: dy / l, run };
+  // 가끔 스킬
+  if (room.settings.skills && foe && fd < 300 && now >= p.skillReady && Math.random() < 0.15) useSkill(room, p);
+}
+
 function tick(room, dt) {
   const now = Date.now();
   if (room.phase === 'strategy' && now >= room.phaseEndsAt) {
@@ -482,6 +554,7 @@ function tick(room, dt) {
       if (!p.alive || p.team === SPEC || !p.card) continue;
       const A = Abilities.get(p.type);
       if (p.effect && now >= p.effectUntil) p.effect = null;
+      if (p.bot) botThink(room, p, now);
       if (p.jumping) { // 점프 중: 정해진 방향으로 빠르게 날아감, 낮은 장애물(슈퍼 점프는 모든 장애물)은 넘어감
         p.x += p.jdx * p.jumpV * dt; p.y += p.jdy * p.jumpV * dt;
         pushOut(p, room, p.superJ ? 'all' : 'low');
@@ -675,6 +748,16 @@ io.on('connection', (socket) => {
     if (pd.teams[a] !== pd.teams[b]) return socket.emit('toast', '같은 팀끼리만 카드를 바꿀 수 있어요.');
     [pd.cards[a], pd.cards[b]] = [pd.cards[b], pd.cards[a]];
     sendPending(room);
+  }));
+  socket.on('teacher:addBots', teacherOnly((n) => {
+    if (!editable()) return;
+    const added = addBots(room, clamp(Number(n) || 4, 1, 10));
+    if (!added) socket.emit('toast', '방 인원이 가득 차서 봇을 더 넣을 수 없어요.');
+  }));
+  socket.on('teacher:clearBots', teacherOnly(() => {
+    if (!editable()) return;
+    for (const p of [...room.players.values()]) if (p.bot) room.players.delete(p.id);
+    sendLobby(room);
   }));
   socket.on('teacher:clearDeal', teacherOnly(() => { room.pending = null; sendPending(room); }));
 

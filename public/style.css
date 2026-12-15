@@ -253,3 +253,6 @@ input, select {
 button.chip.swap { cursor: pointer; border: 1px solid #ffd54f; background: #3a3220; color: #ffe082; padding: 2px 8px; font-size: 12px; }
 button.chip.swap:hover { filter: brightness(1.25); }
 button.chip.sel { background: #ffd54f; color: #000; box-shadow: 0 0 0 3px rgba(255,213,79,.45); }
+/* 3D 화면 (시험판): 3D 그림은 아래, 2D 캔버스(미니맵·안내)는 위 */
+#cv { position: relative; }
+.stage canvas.cv3d { position: absolute; }

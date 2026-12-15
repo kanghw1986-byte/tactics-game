@@ -143,6 +143,8 @@
   $('endBtn').onclick = () => { if (confirm('지금 경기를 끝낼까요? 살아남은 비율이 높은 팀이 이깁니다.')) socket.emit('teacher:end'); };
   $('lobbyBtn').onclick = () => socket.emit('teacher:lobby');
   $('shuffleBtn').onclick = () => socket.emit('teacher:shuffleTeams');
+  $('botAddBtn').onclick = () => socket.emit('teacher:addBots', 4);
+  $('botClearBtn').onclick = () => socket.emit('teacher:clearBots');
   $('rotateBtn').onclick = () => socket.emit('teacher:rotateSpectator');
   $('newRoomBtn').onclick = () => {
     if (!confirm('지금 방을 닫고 새 방을 만들까요? 학생들은 새 코드로 다시 들어와야 해요.')) return;
@@ -185,6 +187,8 @@
     $('endBtn').classList.toggle('hidden', room.phase !== 'play' && room.phase !== 'strategy');
     $('lobbyBtn').classList.toggle('hidden', room.phase !== 'ended');
     $('shuffleBtn').disabled = !editable;
+    $('botAddBtn').disabled = !editable;
+    $('botClearBtn').classList.toggle('hidden', !editable || !room.players.some(p => p.name.startsWith('🤖봇')));
     $('rotateBtn').disabled = !editable;
 
     $('count').textContent = `${room.players.length} / ${room.settings.maxPlayers}명`;

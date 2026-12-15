@@ -483,5 +483,5 @@
     return out;
   }
 
-  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, drawArena, drawBursts, lobbyPositions, Smoother, cardImage };
+  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, drawArena, drawBursts, lobbyPositions, Smoother, cardImage, mapThumb };
 })();
