@@ -232,6 +232,11 @@
       document.addEventListener('visibilitychange', apply);
       return on;
     },
+    hit(){
+      if(!on||!ctx||ctx.state!=='running')return
+      const t=ctx.currentTime+.005
+      kick(t,.46);snare(t+.045,.32)
+    },
     isOn: () => on,
     available: () => !!AC,
     toggle() {

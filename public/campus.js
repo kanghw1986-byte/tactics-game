@@ -20,8 +20,8 @@ c.fillStyle='#fff';c.font='bold 158px Arial';c.textAlign='center';c.fillText(num
 palette.forEach((p,k)=>{c.fillStyle=p;c.fillRect(k*64,448,64,64)})})
 let m=new T.MeshLambertMaterial({map,side:T.DoubleSide})
 m.onBeforeCompile=shader=>{
-shader.uniforms.pattern={value:look.top||0};shader.uniforms.hairTint={value:new T.Color(Looks.PARTS[2].colors[look.hairColor||0])};shader.uniforms.trimTint={value:new T.Color(Looks.PARTS[4].colors[look.outfit||0])};shader.uniforms.tan={value:[1.2,1,.81,.62,.39][look.skin||0]};shader.uniforms.skinTex={value:fem?faceF:faceM};shader.uniforms.iris={value:eyes};shader.uniforms.fem={value:fem?1:0};shader.vertexShader='attribute vec3 original;attribute vec3 detail;varying vec3 dt;varying vec3 rest;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrest=original;dt=detail;')
-shader.fragmentShader='uniform float pattern; uniform vec3 hairTint,trimTint;uniform float tan;uniform sampler2D skinTex,iris;uniform float fem;varying vec3 dt;varying vec3 rest;\n'+shader.fragmentShader.replace('#include <map_fragment>',[
+shader.uniforms.cheek={value:look.cheek||0};shader.uniforms.pattern={value:look.top||0};shader.uniforms.hairTint={value:new T.Color(Looks.PARTS[2].colors[look.hairColor||0])};shader.uniforms.trimTint={value:new T.Color(Looks.PARTS[4].colors[look.outfit||0])};shader.uniforms.tan={value:[1.2,1,.81,.62,.39][look.skin||0]};shader.uniforms.skinTex={value:fem?faceF:faceM};shader.uniforms.iris={value:eyes};shader.uniforms.fem={value:fem?1:0};shader.vertexShader='attribute vec3 original;attribute vec3 detail;varying vec3 dt;varying vec3 rest;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nrest=original;dt=detail;')
+shader.fragmentShader='uniform float cheek,pattern; uniform vec3 hairTint,trimTint;uniform float tan;uniform sampler2D skinTex,iris;uniform float fem;varying vec3 dt;varying vec3 rest;\n'+shader.fragmentShader.replace('#include <map_fragment>',[
 '#include <map_fragment>',
 'float y0=rest.y, x0=abs(rest.x);',
 'vec4 ink=texture2D(map,vec2(.4375,.063)), trim=texture2D(map,vec2(.3125,.063));',
@@ -32,12 +32,12 @@ shader.fragmentShader='uniform float pattern; uniform vec3 hairTint,trimTint;uni
 'if(y0>.994 && y0<1.087)diffuseColor=texture2D(map,vec2(.5,.18));',
 'if(y0>1.17 && x0>.27 && x0<.365 && rest.z<.18)diffuseColor=x0>.341?trim:texture2D(map,vec2(.06,.35));',
 'if(y0>.10 && y0<=.16)diffuseColor=trim;'
-, "float h=y0+fem*.044;\nif(dt.z<1.5 && x0<.117 && h>1.557){\n vec3 c=texture2D(skinTex,dt.xy).rgb;c=mix(c,vec3(.52,.275,.17),.34);c+=vec3(.066,.012,.009)*exp(-pow(abs(h-1.652)*37.,2.)-pow(abs(x0-.053)*44.,2.));\n diffuseColor.rgb=mix(vec3(.78,.395,.212),c*vec3(1.52,1.55,1.53)+vec3(.013,.009,.006),smoothstep(1.557,1.60,h));\n}\nif(dt.z>1.5 && dt.z<2.5) diffuseColor.rgb=texture2D(iris,dt.xy).rgb*1.14;\nif(dt.z>2.5 && dt.z<3.5) diffuseColor.rgb=vec3(.108,.057,.034);\nif(dt.z>3.5){\n float w=atan(rest.x,rest.z+.023)+.48*sin(h*16.)+h*2.;\n float strand=.8+.21*sin(w*104.)+.16*sin(w*58.+h*60.)+.1*sin(w*167.);\n diffuseColor.rgb=vec3(.053,.026,.016)*strand*(.54+.74*smoothstep(1.65,1.81,h)) +vec3(.028,.016,.01)*pow(abs(sin(h*19.+.5*rest.x)),12.);\n}\nif(dt.z<1.5 && x0>.376-fem*.045 && y0>1.2)diffuseColor=vec4(.78,.395,.212,1.);\nif(dt.z<1.5 && h>1.01 && h<1.56 && x0<.38-fem*.045){\n float neck=length(vec2(x0,rest.z+.036));\n vec4 team=texture2D(map,vec2(.04,.31));\n if(x0>.18||y0<1.09||rest.z>0.)diffuseColor=team;\n if(h>1.498 && x0<.264 && neck>.113)diffuseColor=trim;\n if(x0>.339-fem*.045)diffuseColor=trim;\n if(h>1.46 && x0<.16){float edge=1.523-.20*rest.z+.035*smoothstep(.0,.115,x0);diffuseColor=h>edge?vec4(.77,.384,.195,1.):h>edge-.021?trim:team;}\n if(rest.z>.04 && h>1.34 && h<1.47 && rest.x>.039 && rest.x<.139)diffuseColor=texture2D(map,vec2((rest.x-.039)*8.+.1,(h-1.34)*5.+.25));\n if(h<1.49 && x0<.22){\n float crease=sin(rest.x*69.+sin(h*14.+rest.z*6.)*1.9)+.64*sin(rest.x*107.+h*27.);\n diffuseColor.rgb*=.95+.085*crease+.035*sin(y0*118.+rest.x*32.);\n }\n}\r\n", "if(dt.z>3.5)diffuseColor.rgb*=mix(vec3(0.55),hairTint*15.,0.82);if(dt.z<1.5&&((h>1.557&&x0<.117)||(x0>.38&&h>1.2)))diffuseColor.rgb*=tan;if(h>1.24&&h<1.51&&x0>.305&&x0<.337)diffuseColor.rgb=trimTint;if(dt.z<1.5&&h>1.03&&h<1.46&&x0<.21){if(pattern==1.0&&fract(h*13.)<.24)diffuseColor.rgb=mix(diffuseColor.rgb,trimTint,.58);if(pattern==2.0&&h>1.38&&abs(x0-.059)<.006&&rest.z>0.)diffuseColor.rgb=vec3(.9);if(pattern==3.0&&x0>.159)diffuseColor.rgb=trimTint;if(pattern==4.0&&abs(x0-.123)<.017)diffuseColor.rgb=trimTint;if(pattern==5.0&&abs(h-1.11)<.032)diffuseColor.rgb=trimTint;}"].join('\n'))
+, "float h=y0+fem*.044;\nif(dt.z<1.5 && x0<.117 && h>1.557){\n vec3 c=texture2D(skinTex,dt.xy).rgb;c=mix(c,vec3(.52,.275,.17),.34);c+=vec3(.066,.012,.009)*exp(-pow(abs(h-1.652)*37.,2.)-pow(abs(x0-.053)*44.,2.));\n diffuseColor.rgb=mix(vec3(.78,.395,.212),c*vec3(1.52,1.55,1.53)+vec3(.013,.009,.006),smoothstep(1.557,1.60,h));\n}\nif(dt.z>1.5 && dt.z<2.5) diffuseColor.rgb=texture2D(iris,dt.xy).rgb*1.14;\nif(dt.z>2.5 && dt.z<3.5) diffuseColor.rgb=vec3(.108,.057,.034);\nif(dt.z>3.5){\n float w=atan(rest.x,rest.z+.023)+.48*sin(h*16.)+h*2.;\n float strand=.8+.21*sin(w*104.)+.16*sin(w*58.+h*60.)+.1*sin(w*167.);\n diffuseColor.rgb=vec3(.053,.026,.016)*strand*(.54+.74*smoothstep(1.65,1.81,h)) +vec3(.028,.016,.01)*pow(abs(sin(h*19.+.5*rest.x)),12.);\n}\nif(dt.z<1.5 && x0>.376-fem*.045 && y0>1.2)diffuseColor=vec4(.78,.395,.212,1.);\nif(dt.z<1.5 && h>1.01 && h<1.56 && x0<.38-fem*.045){\n float neck=length(vec2(x0,rest.z+.036));\n vec4 team=texture2D(map,vec2(.04,.31));\n if(x0>.18||y0<1.09||rest.z>0.)diffuseColor=team;\n if(h>1.498 && x0<.264 && neck>.113)diffuseColor=trim;\n if(x0>.339-fem*.045)diffuseColor=trim;\n if(h>1.46 && x0<.16){float edge=1.523-.20*rest.z+.035*smoothstep(.0,.115,x0);diffuseColor=h>edge?vec4(.77,.384,.195,1.):h>edge-.021?trim:team;}\n if(rest.z>.04 && h>1.34 && h<1.47 && rest.x>.039 && rest.x<.139)diffuseColor=texture2D(map,vec2((rest.x-.039)*8.+.1,(h-1.34)*5.+.25));\n if(h<1.49 && x0<.22){\n float crease=sin(rest.x*69.+sin(h*14.+rest.z*6.)*1.9)+.64*sin(rest.x*107.+h*27.);\n diffuseColor.rgb*=.95+.085*crease+.035*sin(y0*118.+rest.x*32.);\n }\n}\r\n", "if(pattern==2.0&&dt.z<1.5&&x0>.275&&x0<.713-fem*.04&&h>1.27){diffuseColor.rgb=x0>.654-fem*.04?trimTint:texture2D(map,vec2(.04,.31)).rgb;}if(pattern==2.0&&dt.z<1.5&&rest.z>.025&&x0<.143&&h>1.08&&h<1.235&&x0<.144-.41*(h-1.08)){float edge=.144-.41*(h-1.08)-x0;diffuseColor.rgb=mix(diffuseColor.rgb,trimTint,edge<.009||h>1.226?.92:.28);}if(dt.z>3.5)diffuseColor.rgb*=mix(vec3(0.55),hairTint*15.,0.82);if(dt.z<1.5&&((h>1.557&&x0<.117)||(x0>.38&&h>1.2)))diffuseColor.rgb*=tan;if(h>1.24&&h<1.51&&x0>.305&&x0<.337)diffuseColor.rgb=trimTint;if(dt.z<1.5&&h>1.03&&h<1.46&&x0<.21){if(pattern==1.0&&fract(h*13.)<.24)diffuseColor.rgb=mix(diffuseColor.rgb,trimTint,.58);if(pattern==3.0&&x0>.159)diffuseColor.rgb=trimTint;if(pattern==4.0&&abs(x0-.123)<.017)diffuseColor.rgb=trimTint;if(pattern==5.0&&abs(h-1.11)<.032)diffuseColor.rgb=trimTint;}\nif(dt.z<1.5&&rest.z>.018&&h>1.055&&h<1.486&&x0<.205){\nvec2 grid=vec2(rest.x,h)*16.;\nif(pattern==6.)diffuseColor.rgb=mix(diffuseColor.rgb,trimTint,.39*step(.5,fract(grid.x))+.39*step(.5,fract(grid.y)));\nif(pattern==7.&&abs(h-1.29+rest.x*.85)<.055)diffuseColor.rgb=trimTint;\nif(pattern==8.&&(x0<.009||x0>.15||abs(h-1.16-x0*.45)<.01))diffuseColor.rgb=trimTint;\nif(pattern==9.&&length(fract(grid)-.5)<.196)diffuseColor.rgb=trimTint;\n}\nif(dt.z<1.5&&rest.z>.02&&h>1.605&&h<1.69){\nvec2 q=vec2(x0-.055,h-1.652);\nif(cheek==1.)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.95,.08,.105),.65*exp(-dot(q,q)*1900.));\nif(cheek==2.&&length(q)<.027&&length(fract(q*76.+.5)-.5)<.185)diffuseColor.rgb*=.34;\nif(cheek==3.&&abs(q.x)<.021&&abs(abs(q.y)-.008)<.004)diffuseColor.rgb=q.y>0.?trimTint:texture2D(map,vec2(.04,.31)).rgb;\n}"].join('\n'))
 }
 return m
 }
-function bodyMesh(d,far,hair){
-let female=d===woman,key=hair+':'+far;if(models.has(key))return models.get(key)
+function bodyMesh(d,far,hair,covered,face){
+let female=d===woman,key=[female,hair,far,covered,face].join(':');if(models.has(key)){const cached=models.get(key);cached.userData.users++;return cached}
 let points=[],detail=[],uv=[],indices=[],weights=[],ids=[],H=female?1.65:1.694
 function color(k){uv.push((k+.5)/8,.063)}
 for(let part=far?2:0;part<3;part++){
@@ -131,19 +131,31 @@ for(let k=0;k<p.count;k++){
  }
  if(y>1.25&&a>.31){let taper=sat((a-.31)/.14)*.22;let center=female?1.401:1.448;y+=(center-y)*taper;z+=(-.065-z)*taper}
  if(y>.56&&y<1.04&&female&&a>.108)x-=Math.sign(x)*.021*bell((y-.825)/.16)*sat((a-.108)/.065)
+ if(kind===1&&dy<.015&&dy>-.14&&a<.118){
+   const weight=bell((dy+.065)/.044)*sat((.015-dy)/.038)
+   if(face===1){x*=1+.165*weight;y+=.011*weight}
+   if(face===2){x*=1-.16*weight;y-=.008*weight}
+   if(face===3)x*=1+.31*bell((dy+.095)/.027)
+ }
+ if(covered&&kind===4&&y>H+.034){
+   const r=Math.hypot(x/.137,(z+.024)/.161)
+   const t=Math.min(1,(y-H-.034)/.132)
+   const f=Math.min(1,Math.sqrt(1-t*t)/Math.max(.001,r))
+   x*=f;z=(z+.024)*f-.024;y=Math.min(y,H+.166)
+ }
  p.setXYZ(k,x,y,z)
 }
 function mixCloth(a,b,t){return a+(b-a)*t}
-geo.computeVertexNormals();models.set(key,geo);return geo
+geo.computeVertexNormals();geo.userData={key,users:1};models.set(key,geo);return geo
 }
 const inv=new T.Matrix4(),v3p=new T.Vector3()
 export function runner(i,team,look){
-let d=[2,3,6].includes(look.hair)?woman:man,g=new T.Group(),col=team===0?'#105ae1':'#dc3025'
+let d=Looks.female(look)?woman:man,g=new T.Group(),col=team===0?'#105ae1':'#dc3025'
 let nodes=d.nodes.map(a=>{let b=new T.Bone();b.name=a.name;if(a.translation)b.position.fromArray(a.translation);if(a.rotation)b.quaternion.fromArray(a.rotation);return b})
 d.nodes.forEach((a,k)=>a.children?.forEach(q=>nodes[k].add(nodes[q])))
 g.add(nodes[64]);let sk=new T.Skeleton(d.bones.map(k=>nodes[k]),d.bones.map((k,j)=>new T.Matrix4().fromArray(d.inv,j*16)))
 let material=kit(col,1+i%99,d===woman,look)
-function player(far){let m=new T.SkinnedMesh(bodyMesh(d,far,look.hair||0),material);m.bind(sk,inv);m.frustumCulled=false;g.add(m);return m}
+function player(far){let m=new T.SkinnedMesh(bodyMesh(d,far,look.hair||0,[1,2,5].includes(look.hat),look.face||0),material);m.bind(sk,inv);m.frustumCulled=false;g.add(m);return m}
 let near=player(false),far=player(true)
 let byName=Object.fromEntries(nodes.map(b=>[b.name,b]))
 let tracks=jog.filter(([name,type])=>byName[name]&&type!=='scale').map(([name,type,t,v])=>{let prop=type==='rotation'?'quaternion':'position';let a=type==='rotation'?new T.QuaternionKeyframeTrack(name+'.'+prop,t,v):new T.VectorKeyframeTrack(name+'.'+prop,t,v);return [byName[name][prop],a.createInterpolant(),type]})
@@ -170,7 +182,13 @@ return {model:g,cheer(t){
    const angle=2.28+.31*Math.sin(t*7+sign*.48)+.09*Math.sin(t*12)
    b.quaternion.setFromAxisAngle(axis,sign*angle).multiply(base)
  }
-},attach(name,m){const bone=byName[name];g.updateWorldMatrix(true,true);m.position.add(bone.getWorldPosition(new T.Vector3()));bone.attach(m)},update(dist,dt,close,alive){
+},attach(name,m){
+ // Place accessories in the same reference pose as the skinned vertices.
+ const b=byName[name]
+ m.position.y+=(d===woman?1.65:1.694)
+ m.applyMatrix4(sk.boneInverses[d.bones.indexOf(nodes.indexOf(b))])
+ b.add(m)
+},update(dist,dt,close,alive){
  near.visible=close;far.visible=!close
  let move=alive&&dist>.05&&dist<80
  blend=T.MathUtils.lerp(blend,move?1:0,Math.min(1,dt*14))
@@ -180,7 +198,13 @@ return {model:g,cheer(t){
   for(let j=0;j<nodes.length;j++)nodes[j].quaternion.slerp(rest[j],1-blend)
   byName.pelvis.position.lerp(new T.Vector3(0,d.nodes[63].translation[1],d.nodes[63].translation[2]-.038),1-blend)
  }
-},dispose(){sk.dispose();material.map.dispose();material.dispose()}}
+},dispose(){
+ for(const mesh of [near,far]){
+   const geo=mesh.geometry
+   if(--geo.userData.users===0){models.delete(geo.userData.key);geo.dispose()}
+ }
+ sk.dispose();material.map.dispose();material.dispose()
+}}
 }
 const cube=new T.BoxGeometry(),plane=new T.PlaneGeometry(),log=new T.CylinderGeometry(.72,1,1,9),rock=new T.IcosahedronGeometry(1,1)
 const foliage=[0xffffff,0xd5eeae,0xb5d79e].map(color=>new T.MeshBasicMaterial({map:leaves,color,side:T.DoubleSide,alphaTest:.42}))

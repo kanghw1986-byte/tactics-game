@@ -144,7 +144,7 @@
     const oc = P.outfit.colors[look.outfit || 0];
     const team = TEAM_COLOR[o.team ?? 2];
     ctx.save();
-    ctx.translate(x, y); ctx.scale(sc, sc);
+    ctx.translate(x, y); ctx.scale(sc*(Looks.female(look)?.94:1), sc);
     if (o.alive === false) { ctx.globalAlpha = 0.35; ctx.filter = 'grayscale(1)'; }
 
     // 팀 표시: 발밑 원
@@ -177,6 +177,13 @@
     const shirt = (look.top === 4 || look.top === 5) ? '#f7f7f7' : oc;
     rrect(ctx, -10.5, -5, 21, 15, 5, shirt);
     ctx.save(); ctx.beginPath(); ctx.roundRect(-10.5, -5, 21, 15, 5); ctx.clip();
+    if(look.top>=6){
+      ctx.fillStyle='#ffffffaa'
+      if(look.top===6)for(let i=-10;i<11;i+=5){ctx.fillRect(i,-5,2,15);ctx.fillRect(-11,i,22,2)}
+      if(look.top===7){ctx.save();ctx.rotate(-.65);ctx.fillRect(-16,0,32,4);ctx.restore()}
+      if(look.top===8)for(const x of [-9,-.6,8])ctx.fillRect(x,-5,1.4,15)
+      if(look.top===9)for(let x=-8;x<=8;x+=4)for(let y=-3;y<10;y+=4)circle(ctx,x,y,1,'white')
+    }
     if (look.top === 1) { // 줄무늬
       ctx.fillStyle = oc === '#f4f4f4' ? '#2d3436' : 'rgba(255,255,255,.75)';
       ctx.fillRect(-11, -1, 22, 2.5); ctx.fillRect(-11, 4.5, 22, 2.5);
@@ -197,7 +204,11 @@
     if (look.acc === 5) rrect(ctx, -9, -6.5, 18, 4.5, 2, '#f5b041'); // 목도리
 
     // 머리
-    circle(ctx, 0, -13, 11, skin);
+    if(look.acc===7)for(const side of [-1,1])ellipse(ctx,side*2,0,2.4,1.8,'#d22449')
+    if(look.acc===8)rrect(ctx,-1.7,-2,3.4,10,1,'#19243a')
+    if(look.acc===9)circle(ctx,0,2,2.8,'#ffd141')
+    if(look.face===3)rrect(ctx,-10.8,-22,21.6,20,6,skin)
+    else ellipse(ctx,0,-13,look.face===1?12:look.face===2?9.5:11,11,skin);
     const top = () => { ctx.beginPath(); ctx.arc(0, -13.5, 11.6, Math.PI * 1.02, Math.PI * 1.98); ctx.closePath(); ctx.fillStyle = hc; ctx.fill(); };
     switch (look.hair) {
       case 0: top(); ellipse(ctx, -5, -19, 6, 3.4, hc); break;
@@ -221,6 +232,12 @@
       circle(ctx, -4 + ex, -12 + ey, 1.7, '#222'); circle(ctx, 4 + ex, -12 + ey, 1.7, '#222');
       ellipse(ctx, -7 + ex * 0.5, -8.5, 2, 1.2, 'rgba(255,120,120,.45)'); ellipse(ctx, 7 + ex * 0.5, -8.5, 2, 1.2, 'rgba(255,120,120,.45)');
     }
+    for(const i of [-1,1]){
+      if(look.cheek===1)ellipse(ctx,i*7,-8,2.6,1.6,'#fa7979')
+      if(look.cheek===2)for(const j of [-1,0,1])circle(ctx,i*7+j*1.3,-8-Math.abs(j),.45,'#7e4730')
+      if(look.cheek===3)rrect(ctx,i*7-2,-9,4,1.6,.4,team)
+      if(look.acc===10)rrect(ctx,i*11-1,-12,2,5,1,'white')
+    }
     if (look.acc === 1) {
       ctx.strokeStyle = '#333'; ctx.lineWidth = 1.2; ctx.beginPath();
       ctx.arc(-4 + ex, -12 + ey, 3.3, 0, Math.PI * 2); ctx.moveTo(7.3 + ex, -12 + ey); ctx.arc(4 + ex, -12 + ey, 3.3, 0, Math.PI * 2);
@@ -233,6 +250,10 @@
 
     // 모자
     switch (look.hat) {
+      case 8:rrect(ctx,-8,-26,16,4,1,'#ffbe28');for(const x of [-6,0,6])circle(ctx,x,-27,2.4,'#ffbe28');break
+      case 9:for(const i of [-1,1])circle(ctx,i*9,-23,4,'#995433');break
+      case 10:ctx.beginPath();ctx.ellipse(0,-29,10,2.6,0,0,Math.PI*2);ctx.strokeStyle='#ffd141';ctx.lineWidth=2;ctx.stroke();break
+      case 11:rrect(ctx,-.7,-29,1.4,6,.5,'green');for(const i of [-1,1])ellipse(ctx,i*3,-29,3.5,1.9,'#69c545');break
       case 1: // 야구모자
         ctx.beginPath(); ctx.arc(0, -15, 11.5, Math.PI, 0); ctx.closePath(); ctx.fillStyle = '#34495e'; ctx.fill();
         ellipse(ctx, fx * 7, -15.5 + Math.max(0, fy) * 2, 10, 3, '#2c3e50'); circle(ctx, 0, -26, 1.8, '#fff'); break;
@@ -366,6 +387,7 @@
     ctx.globalAlpha = 0.9;
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
     ctx.drawImage(th, x, y, w, h);
+    window.play9?.mini(ctx,map,x,y,w);
     ctx.globalAlpha = 1;
     const z = opts.zone;
     if (z) {

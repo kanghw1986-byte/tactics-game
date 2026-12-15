@@ -38,7 +38,8 @@
 
   function buildParts() {
     const box = $('parts'); box.innerHTML = '';
-    for (const part of Looks.PARTS) {
+    for (const key of ['gender','face','skin','cheek','hair','hairColor','top','outfit','hat','acc']) {
+      const part=Looks.PARTS.find(p=>p.key===key);
       const row = document.createElement('div'); row.className = 'part';
       const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = part.label;
       const prev = document.createElement('button'); prev.textContent = '◀';
@@ -74,7 +75,7 @@
   }
 
   function join(code, name) {
-    const token = sessionStorage.getItem('tactics:token:' + code) || '';
+    const token = $('transfer9').value.trim() || sessionStorage.getItem('tactics:token:' + code) || '';
     socket.emit('student:join', { code, name, token, look }, (res) => {
       if (res.error) {room=null;me=null;state=null;editing=false;setJoinMode();
         $('joinErr').textContent = res.error;
@@ -83,7 +84,7 @@
         $('join').classList.remove('hidden'); $('game').classList.add('hidden');
         return;
       }
-      sessionStorage.setItem('tactics:token:' + code, res.token);
+      $('transfer9').value='';sessionStorage.setItem('tactics:token:' + code, res.token);
       localStorage.setItem('tactics:lastCode', code);
       localStorage.setItem('tactics:name', name);
       sessionStorage.setItem('tactics:me', JSON.stringify({ code, name }));
@@ -136,7 +137,7 @@
     // 새 경기가 시작되면 지난 경기 기록 지우기
     if (lastPhase && lastPhase !== r.phase && (r.phase === 'play' || r.phase === 'strategy') && (lastPhase === 'lobby' || lastPhase === 'ended')) clearMatch();
     lastPhase = r.phase;
-    if(!!room?.paused!==r.paused){lastSent='';pred=null;localJump=null;keys.clear();runBtn=false;if(document.pointerLockElement)document.exitPointerLock()}room = r;if(editing&&['play','strategy'].includes(r.phase)){editing=false;look=me.look;buildParts();setJoinMode();showGame()} updateUI();
+    if(!!room?.paused!==r.paused){lastSent='';pred=null;localJump=null;keys.clear();runBtn=false;if(document.pointerLockElement)document.exitPointerLock()}room = r;if(editing&&['play','strategy'].includes(r.phase)){editing=false;look=Looks.clean(me.look);buildParts();setJoinMode();showGame()} updateUI();
   });
   // 같은 팀 카드 + 우리 첩보원이 알아낸 상대 카드
   let teamCards = {}, exposedCards = {}, known = {};
@@ -401,7 +402,7 @@
     $('meTeam').className = 't' + me.team;
     const muted = !spec && !me.alive && (room.phase === 'play' || room.phase === 'strategy');
     $('chatIn').disabled = muted; $('chatBtn').disabled = muted;
-    $('chatIn').placeholder = muted ? '🤐 아웃되어서 경기가 끝날 때까지 채팅할 수 없어요' : spec ? '선생님에게 보내는 메시지' : TEAM[me.team] + '에게만 보내는 메시지';
+    $('chatIn').placeholder = muted ? '🤐 아웃 상태에서는 채팅할 수 없어요' : spec ? '선생님에게 보내는 메시지' : TEAM[me.team] + '에게만 보내는 메시지';
     $('dressBtn').classList.toggle('hidden', room.phase !== 'lobby' && room.phase !== 'ended');
     const mates = room.players.filter(p => p.team === me.team);
     $('mates').innerHTML = '';
@@ -425,7 +426,7 @@
       ? '👀 이번 경기는 관전·심판이에요<small>전체 지도를 보며 경기를 지켜봐요.</small>'
       : `${TEAM[me.team]}으로 들어왔어요!<small>선생님이 시작하면 카드가 배분돼요. (현재 ${room.players.length}명 접속)<br>🎨 꾸미기 버튼으로 캐릭터를 바꿀 수 있어요.</small>`;
     else if (room.phase === 'strategy') html = spec ? null : '🗣️ 작전 회의 시간<small>카드를 확인하고 팀 채팅으로 작전을 세우세요.<br>' + (room.settings.abilityMode === 'choose' ? '내 카드에 맞는 <b>능력</b>도 지금 골라요! ' : '') + '상대 팀은 우리 채팅을 볼 수 없어요.</small>';
-    else if (room.phase === 'play' && !me.alive && !spec) html = '아웃되었어요 😢<small>전체 지도를 볼 수 있어요. 아웃된 사람은 경기가 끝날 때까지 <b>채팅할 수 없어요.</b> 조용히 응원해 주세요!</small>';
+    else if (room.phase === 'play' && !me.alive && !spec) html = ['revive','hill','flag'].includes(room.settings.mode)?'8초 후 우리 진영에서 부활합니다': '아웃되었어요 😢<small>전체 지도를 볼 수 있어요. 아웃된 사람은 경기가 끝날 때까지 <b>채팅할 수 없어요.</b> 조용히 응원해 주세요!</small>';
     else if (room.phase === 'ended') {
       const w = room.winner;
       html = (w === null ? '🤝 무승부!' : `🏆 ${TEAM[w]} 승리!`) + `<small>${room.result ? room.result.reason : ''}<br>지도에 모든 카드가 공개되었어요.</small>`;
@@ -559,7 +560,7 @@
       players = smoother.update(state.players);
       const raw = state.players.find(p => p.id === me.id);
       if (raw) { // 내 캐릭터는 서버를 기다리지 않고 바로 움직임
-        const pos = room.paused ? raw : predictMe(raw, map);
+        const pos = room.paused ? raw : predictMe(raw, map, players);
         players = players.map(p => (p.id === me.id ? { ...p, x: pos.x, y: pos.y, fx: pos.fx, fy: pos.fy, j: pos.j || p.j } : p));
       }
       mine = players.find(p => p.id === me.id);
@@ -572,6 +573,10 @@
 
     const { dpr, w, h } = view;
     const fit = Math.min(w / map.W, h / map.H);
+    if(room.phase==='play'&&room.settings.mode==='fog'&&mine?.a){
+      players=players.filter(p=>p.t===me.team||Math.hypot(p.x-mine.x,p.y-mine.y)<=310)
+    }
+    Nine.frame(mine,players,room,me,map);
     Footsteps.update(map.id,room.paused?'paused':room.phase,mine);
     const watching=classroom.follow(mine,players,me.team)
     $('stage').classList.toggle('watching',!!watching)
@@ -607,6 +612,7 @@
     if (playing) trackExits(players);
     // 경기 중에는 아웃된 사람은 경기장에서 빠짐 (끝나면 다시 보여서 카드 공개)
     const shown = playing ? players.filter(p => p.a) : players;
+    if(playing)Goals9.draw(ctx,play9.objective,p=>[p.x,p.y],1)
     Render.drawPlayers(ctx, shown, { meId: me.id, myTeam: me.team, cards, cardName: Rules.cardName, looks, types, charScale, heads: playing ? headCards() : null });
     if (playing) {
       const pos = {}; for (const p of shown) pos[p.id] = p;
@@ -617,7 +623,7 @@
     showJump(mine);
 
     // 미니맵: 우리 팀은 항상, 상대는 레이더가 켜졌을 때 · 경기장이 좁아질 때 · 추적 스킬을 쓸 때
-    if (follow && map.W > VIEW) {
+    if (follow && (map.W > VIEW||room.settings.mode!=='classic'||room.settings.tactics)) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const mw = Math.min(largeMap?360:180,w*(largeMap?.62:.32));
       const enemies = !!(state && state.rv);
@@ -722,7 +728,7 @@
     if (playing) trackExits(players);
     const shown = playing ? players.filter(p => p.a) : players;
     v3.place(cv, w, h);
-    v3.render({ numbers:Object.fromEntries(room.players.map((p,i)=>[p.id,i])),map, players: shown, meId: follow?mine.id:me.id, myTeam: me.team, looks, types, cards, heads: playing ? headCards() : null,
+    v3.render({ objective:playing?play9.objective:null,numbers:Object.fromEntries(room.players.map((p,i)=>[p.id,i])),map, players: shown, meId: follow?mine.id:me.id, myTeam: me.team, looks, types, cards, heads: playing ? headCards() : null,
       state: playing ? state : null, mode: viewMode, follow, turn: fpsActive() ? turnDir() : 0 });
 
     showJump(mine);
@@ -834,7 +840,7 @@
     const dist = A.jump * (superJ ? Abilities.SUPER_JUMP.dist : 1);
     localJump = { dx, dy, v: dist / time, end: performance.now() + time * 1000, superJ };
   }
-  function predictMe(raw, map) {
+  function predictMe(raw, map, players) {
     const now = performance.now();
     const dt = Math.min(0.1, (now - predT) / 1000); predT = now;
     if (room.phase !== 'play' || !raw.a || !pred) {
@@ -863,6 +869,7 @@
         Physics.pushOut(body, obs, map.W, map.H);
       }
     }
+    const fromX=pred.x,fromY=pred.y
     pred.x = body.x; pred.y = body.y;
     predHist.push([now, pred.x, pred.y]);
     while (predHist.length && predHist[0][0] < now - 1500) predHist.shift();
@@ -882,6 +889,24 @@
         }
       }
     }
+    if(room.settings.bodyBlock){
+      const self={x:pred.x,y:pred.y,r:A.radius,fromX,fromY}
+      for(let pass=0;pass<3;pass++){
+        let moved=false
+        for(const other of players){
+          if(other.id===raw.id||!other.a||other.t===2)continue
+          const hit=Physics.contact(self,{x:other.x,y:other.y,r:Abilities.get(other.ty).radius})
+          if(!hit||hit.overlap<.001)continue
+          self.x-=hit.nx*hit.overlap;self.y-=hit.ny*hit.overlap
+          Physics.pushOut(self,obs,map.W,map.H,jumping||raw.j?(localJump?.superJ?'all':'low'):undefined)
+          moved=true
+        }
+        if(!moved)break
+      }
+      pred.x=self.x;pred.y=self.y
+      const last=predHist[predHist.length-1]
+      if(last){last[1]=pred.x;last[2]=pred.y}
+    }
     return { x: pred.x, y: pred.y, fx: pred.fx, fy: pred.fy, j: jumping };
   }
   requestAnimationFrame(frame);
@@ -890,7 +915,7 @@
   // 이동: W·A·S·D 또는 방향키 · 달리기: Shift · 점프: 스페이스바 · 잡기: J · 스킬: K
   const keys = new Set();
   let joyVec = { x: 0, y: 0 }, runBtn = false;
-  const typing = () => document.activeElement && document.activeElement.tagName === 'INPUT';
+  const typing=()=>!!document.querySelector('dialog[open]')||document.activeElement?.matches('input,textarea,select');
   const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'KeyQ', 'KeyE'];
   const myRaw = () => (state && me ? state.players.find(p => p.id === me.id) : null);
   function doJump() { if(room?.paused||!socket.connected)return;
@@ -898,7 +923,24 @@
     if (raw && raw.a && !raw.j && raw.jc <= 0 && raw.st / 100 * Abilities.get(raw.ty).stamina >= Abilities.JUMP_COST) startLocalJump(raw, false);
     socket.emit('student:jump');
   }
-  function doAttack() { if(room?.paused||!socket.connected)return;
+  const catchBar=document.createElement('div')
+  catchBar.className='catch-progress';catchBar.hidden=true
+  $('game').append(catchBar)
+  let waitAnimation
+  function catchWait(ms){
+    waitAnimation?.cancel()
+    catchBar.hidden=false
+    waitAnimation=catchBar.animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:ms})
+    waitAnimation.onfinish=()=>catchBar.hidden=true
+  }
+  socket.on('catchWait',catchWait)
+  function doAttack() { if(room?.paused||!socket.connected||room?.phase!=='play')return;
+    const mine=myRaw()
+    if(!mine?.a||!me.card||!Rules.canAttack(me.card))return
+    if(mine.s&&room.settings.fair){flash('보호 시간에는 잡을 수 없어요');return}
+    if(mine.j||localJump){flash('착지 후 잡을 수 있어요');return}
+    catchBar.animate([{boxShadow:'0 0 14px 5px #fff'},{boxShadow:'0 0 0 transparent'}],160)
+    if(catchBar.hidden)catchWait(Physics.ATTACK_COOLDOWN)
     // 내 화면 속 내 위치와, 상대가 내 화면에 늦게 보이는 시간을 같이 보냄 (서버가 판정할 때 참고)
     socket.emit('student:attack', pred ? { x: Math.round(pred.x), y: Math.round(pred.y), lag: Math.round(rtt / 2 + 70) } : null);
   }
@@ -908,7 +950,7 @@
     socket.emit('student:skill');
   }
   window.addEventListener('keydown', (e) => {
-    if (typing() || !joined || editing) return;
+    if (typing() || !joined || editing || room?.paused) return;
     if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
       if (!fpsActive() || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       e.preventDefault();

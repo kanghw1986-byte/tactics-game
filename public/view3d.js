@@ -26,9 +26,13 @@
   function mat(color) {
     return mats[color] || (mats[color] = new THREE.MeshLambertMaterial({ color }));
   }
-  let BOX = null, CYL = null, CONE = null, BALL = null;
+  let DOME,ARC,RIM,COLLAR,BOX = null, CYL = null, CONE = null, BALL = null;
   function shapes() {
     if (BOX) return;
+    DOME=new THREE.SphereGeometry(1,32,14,0,Math.PI*2,0,Math.PI/2)
+    ARC=new THREE.TorusGeometry(1,.077,8,32,Math.PI)
+    RIM=new THREE.TorusGeometry(1,.095,8,28)
+    COLLAR=new THREE.TorusGeometry(1,.29,10,28).rotateX(Math.PI/2)
     BOX = new THREE.BoxGeometry(1, 1, 1);
     CYL = new THREE.CylinderGeometry(1, 1, 1, 18);
     CONE = new THREE.ConeGeometry(1, 1, 14);
@@ -75,22 +79,80 @@
       return m
     }
     const head=(...args)=>wear('Head',...args),back=(...args)=>wear('spine_03',...args)
-    if(hat===6||hat===7)for(let side of [-1,1])head(hat===6?CONE:BALL,hc,1.9,hat===6?5:4.5,1.6,side*3.1,hat===6?7:8,0)
-    if(hat===3)head(CYL,HAT_COLOR[hat],5.6,1.3,5.6,0,3,0)
-    if(hat===4)for(let side of [-1,1])head(BALL,HAT_COLOR[hat],1.3,2.1,2.1,side*5,1,0)
+    // Coordinates relative to eye level in the model's reference pose.
+    const color=HAT_COLOR[hat], sides=[-1,1], navy='#17243b'
+    if(hat===8){
+      head(CYL,'#f2a824',.115,.046,.126,0,.145,-.024)
+      for(const i of [-1,0,1])head(CONE,'#ffcd38',.039,.079,.033,i*.067,.193,i? .065:.09)
+      head(BALL,'#f13651',.018,.021,.012,0,.148,.101)
+    }
+    if(hat===9)for(const i of sides){
+      head(BALL,'#98502e',.057,.058,.032,i*.104,.146,-.02)
+      head(BALL,'#ffba89',.034,.036,.012,i*.104,.147,.006)
+    }
+    if(hat===10)head(COLLAR,'#ffdc55',.092,.024,.101,0,.245,-.022)
+    if(hat===11){
+      head(CYL,'#318638',.008,.085,.008,0,.198,-.018)
+      for(const i of sides)head(BALL,'#65cf45',.052,.022,.034,i*.042,.237,-.02)
+    }
+    if(acc===7){
+      for(const i of sides)back(BALL,'#cd2447',.036,.027,.018,i*.036,-.219,.119)
+      back(BALL,'#761539',.016,.018,.022,0,-.219,.126)
+    }
+    if(acc===8){
+      back(BOX,navy,.041,.18,.014,0,-.304,.12)
+      back(BALL,'#f7ab23',.027,.024,.019,0,-.216,.12)
+    }
+    if(acc===9){
+      for(const i of sides)back(CYL,'#ffd041',.004,.105,.005,i*.031,-.239,.118)
+      back(BALL,'#ffcc26',.039,.038,.012,0,-.298,.125)
+      back(BOX,'#fffbea',.012,.052,.006,0,-.298,.137)
+      back(BOX,'#fffbea',.052,.012,.006,0,-.298,.137)
+    }
+    if(acc===10)for(const i of sides){
+      head(BALL,'#ffffff',.021,.021,.018,i*.117,-.028,.001)
+      head(CYL,'#ffffff',.009,.046,.009,i*.127,-.049,.005)
+    }
+    if(hat===6||hat===7)for(const side of sides){
+      const cat=hat===6
+      head(cat?CONE:BALL,cat?hc:color,.046,cat?.114:.099,.038,side*.078,cat?.179:.215,-.024)
+      head(cat?CONE:BALL,'#ffabb9',.026,cat?.071:.073,.013,side*.078,cat?.176:.222,.004)
+    }
+    if(hat===3)head(CYL,color,.15,.034,.177,0,.055,-.024)
+    if(hat===4){
+      head(ARC,navy,.151,.168,.29,0,.012,-.028)
+      for(const side of sides){
+        head(BALL,navy,.042,.066,.061,side*.137,-.006,-.023)
+        head(BALL,oc,.018,.049,.045,side*.17,-.006,-.023)
+      }
+    }
     if([1,2,5].includes(hat)){
-      head(BALL,HAT_COLOR[hat],5.7,3.4,5.9,0,4.2,0)
-      if(hat===1)head(BALL,HAT_COLOR[hat],4.3,.42,3.4,0,3.4,4.8)
-      if(hat===5)head(CYL,HAT_COLOR[hat],8.5,.6,8.5,0,3.2,0)
+      head(DOME,color,.145,hat===2?.149:.125,.172,0,.054,-.024)
+      head(CYL,hat===5?'#a44f2f':color,.147,.024,.174,0,.049,-.024)
+      if(hat===1){
+        head(BALL,color,.122,.009,.092,0,.044,.14)
+        head(BALL,color,.015,.01,.015,0,.178,-.024)
+      }
+      if(hat===2)head(CYL,'#414597',.152,.038,.179,0,.052,-.024)
+      if(hat===5)head(CYL,color,.226,.012,.243,0,.039,-.024)
     }
     if(acc===1||acc===2){
-      for(let side of [-1,1])head(BALL,acc===1?'#597185':'#1c2331',1.45,1,.32,side*1.75,1.5,4.6)
-      head(BOX,'#314252',1,.25,.22,0,1.5,4.6)
+      for(const side of sides){
+        head(acc===1?RIM:BALL,navy,.036,.027,acc===1?.032:.009,side*.042,.001,.106)
+        head(BOX,navy,.006,.007,.132,side*.084,.004,.042)
+      }
+      head(BOX,navy,.022,.006,.007,0,.005,.106)
     }
-    if(acc===3)back(BOX,'#bc3d39',13,17,.7,0,-6,-5.7)
-    if(acc===4)back(BALL,'#986340',5.6,6.9,3.5,0,-3,-5)
-    if(acc===5)back(CYL,'#d53e31',5.6,2,5.6,0,5,0)
-    if(acc===6)for(let side of [-1,1])back(BALL,'#fffdf9',5,3.6,1.1,side*6,0,-5)
+    if(look.top===2){
+      const fabric=team===0?'#105ae1':'#dc3025'
+      back(BALL,fabric,.163,.124,.093,0,-.246,-.143)
+      back(COLLAR,fabric,.112,.118,.114,0,-.18,-.041)
+      for(const side of sides)back(CYL,oc,.005,.143,.005,side*.044,-.25,.11)
+    }
+    if(acc===3)back(BOX,'#bc3d39',.36,.505,.014,0,-.459,-.198)
+    if(acc===4)back(BALL,'#986340',.159,.208,.105,0,-.406,-.175)
+    if(acc===5)back(COLLAR,'#d53e31',.107,.127,.102,0,-.155,-.033)
+    if(acc===6)for(const side of sides)back(BALL,'#fffdf9',.156,.116,.04,side*.188,-.315,-.192)
     // 발밑 팀 고리
     const ring = new THREE.Mesh(new THREE.RingGeometry(14, 17, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 1.5;
@@ -151,6 +213,14 @@
     this.camPos = null;
     this.fps = 0; this.frames = 0; this.fpsT = performance.now(); this.lastT = performance.now();
     this.size = { w: 0, h: 0 };
+  }
+  View.prototype.groundOffset=function(map,zoom,x,y){
+    const c=this.camera.clone(),h=Math.max(map.H*1.17,map.W/c.aspect*1.24)/zoom
+    c.position.set(0,h,h*(.32+.12*(zoom-1)))
+    c.lookAt(0,0,0);c.updateMatrixWorld()
+    const ray=new THREE.Raycaster()
+    ray.setFromCamera({x,y},c)
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),0),new THREE.Vector3())
   }
   View.prototype.screenPoint = function(x,y,h=0){
     const v=new THREE.Vector3(x,h,y).project(this.camera);
@@ -258,6 +328,21 @@
       if(this.streak<=-2||this.streak>=6){this.quality=Math.min(2,Math.max(0,this.quality+dir));this.streak=0;this.size.w=0}} }
     const { map } = d;
     this.setMap(map);
+    const o=d.objective
+    if(!this.rings9){
+      this.rings9=[0,1].map(()=>{
+       const m=new THREE.Mesh(new THREE.RingGeometry(.93,1,48),new THREE.MeshBasicMaterial({side:THREE.DoubleSide}))
+       m.rotation.x=-Math.PI/2;this.scene.add(m);return m
+      })
+    }
+    for(let i=0;i<2;i++){
+      const ring=this.rings9[i],hill=o?.mode==='hill'
+      ring.visible=!!o&&(hill?i===0:['flag','escort'].includes(o.mode))
+      if(!ring.visible)continue
+      const p=hill?o.hill:o.bases[i]
+      ring.position.set(p.x,2,p.y);ring.scale.setScalar(hill?125:o.mode==='flag'?80:100)
+      ring.material.color.set(hill?'#ffda29':i?'#ff342b':'#2584ff')
+    }
     this.setZone(map, d.state && d.state.zone);
     this.setWalls((d.state && d.state.walls) || []);
     const mine = d.players.find((p) => p.id === d.meId);

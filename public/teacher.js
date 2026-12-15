@@ -3,7 +3,7 @@
   const socket = io({auth:{wire:StateWire.version}});const classroom=Classroom(socket,true);
   const tv = BroadcastFeed(socket,StateWire.listen);
   const TEAM = ['파랑 팀', '빨강 팀', '관전·심판'];
-  const FIELDS = ['maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly', 'bodyBlock', 'abilityMode', 'radar', 'shrink', 'skills'];
+  const FIELDS = ['mode','protect','fair','tactics','highlights','maxPlayers', 'mapId', 'mapSize', 'durationMin', 'strategySec', 'backOnly', 'bodyBlock', 'abilityMode', 'radar', 'shrink', 'skills'];
 
   let room = null, state = null, cards = {}, session = null;
   let pending = null, swapSel = null; // 시작 전에 미리 나눈 카드, 바꾸려고 고른 학생
@@ -29,6 +29,12 @@
   }
   $('abilityMode').value = 'choose';
 
+  function explainMode(){
+    const mode=$('mode').value,points=['flag','revive','hill'].includes(mode)
+    $('explain9').textContent=Goals9.info(mode,null)+(points?' · 아웃 8초 후 부활 · 시간 종료 시 점수 비교':' · 시간 종료 시 생존율 비교')
+    $('shrink').closest('label').hidden=!['classic','fog'].includes(mode)
+  }
+  $('mode').addEventListener('change',explainMode);explainMode()
   const readSettings = (prefix) => {
     const s = {};
     for (const f of FIELDS) {
@@ -141,7 +147,7 @@
     socket.emit('teacher:start');
   };
   $('skipBtn').onclick = () => socket.emit('teacher:skipStrategy');
-  $('endBtn').onclick = () => { if (confirm('지금 경기를 끝낼까요? 살아남은 비율이 높은 팀이 이깁니다.')) socket.emit('teacher:end'); };
+  $('endBtn').onclick = () => { if (confirm(['flag','hill','revive'].includes(room.settings.mode)?'지금까지의 목표 점수로 경기를 끝낼까요?':'지금 경기를 끝낼까요? 살아남은 비율이 높은 팀이 이깁니다.')) socket.emit('teacher:end'); };
   $('lobbyBtn').onclick = () => socket.emit('teacher:lobby');
   $('shuffleBtn').onclick = () => socket.emit('teacher:shuffleTeams');
   // 선생님도 새 탭에서 학생으로 들어가 직접 뛰어 보기 (방 코드·이름을 미리 채워 둠)
@@ -170,6 +176,7 @@
       }
       el.disabled = !editable;
     }
+    $('s_shrink').closest('label').hidden=!['classic','fog'].includes(room.settings.mode)
     const labels = { lobby: '대기 중', strategy: '작전 회의', play: '경기 중', ended: '경기 종료' };
     $('phaseLabel').textContent = labels[room.phase];
     $('startBtn').classList.toggle('hidden', !editable);
@@ -233,7 +240,7 @@
     }
     const n0 = room.players.filter(p => p.team === 0).length, n1 = room.players.filter(p => p.team === 1).length;
     $('oddHint').textContent = n0 !== n1
-      ? `팀 인원이 ${n0} : ${n1}로 달라요. 그대로 해도 시간 종료 때는 "살아남은 비율"로 공정하게 비교해요. 똑같이 맞추려면 한 명을 관전·심판으로 보내세요.`
+      ? `팀 인원이 ${n0} : ${n1}로 달라요. 인원을 맞추려면 관전·심판을 활용하세요.`
       : '';
 
     updateGallery();
@@ -258,7 +265,7 @@
     const key = map.id + map.W;
     if (key !== sizedFor) { scale = Render.fitCanvas(cv, map); sizedFor = key; }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    Render.drawMap(ctx, map);
+    Render.drawMap(ctx, map);if(['play','strategy'].includes(room.phase))Goals9.draw(ctx,play9.objective,p=>[p.x,p.y],1);
     if (state && (room.phase === 'play' || room.phase === 'strategy')) Render.drawArena(ctx, map, state);
     const looks = {}, types = {};
     for (const p of room.players) { looks[p.id] = p.look; types[p.id] = p.type; }

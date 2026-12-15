@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>택틱스 게임 - 선생님</title>
+<title>택틱스 V9.0 - 선생님</title>
 <link rel="stylesheet" href="/style.css">
 <style>
   .side.wide { width: 400px; overflow-y: auto; }
@@ -28,26 +28,29 @@
 
 <div id="setup" class="center">
   <div class="panel">
-    <h1>⭐ 택틱스 게임 · 선생님</h1>
+    <h1>택틱스 V9.0 · 선생님</h1>
     <div class="muted">방을 만들면 학생들이 방 코드로 들어올 수 있어요.</div>
-    <label for="maxPlayers">참여 학생 수 (최대)</label>
-    <input id="maxPlayers" type="number" min="2" max="60" value="30">
-    <label for="mapId">장소</label>
-    <select id="mapId"></select>
-    <label for="mapSize">장소 크기</label>
-    <select id="mapSize"></select>
-    <label for="durationMin">경기 시간 (분)</label>
-    <input id="durationMin" type="number" min="1" max="40" value="15">
-    <label for="strategySec">작전 회의 시간 (초, 0이면 바로 시작)</label>
-    <input id="strategySec" type="number" min="0" max="600" value="120">
-    <label for="abilityMode">캐릭터 능력</label>
-    <select id="abilityMode"></select>
-    <label class="check"><input type="checkbox" id="bodyBlock" checked> 몸으로 길 막기 (캐릭터끼리 통과할 수 없음)</label>
-    <label for="radar">미니맵에 상대 팀 표시</label>
-    <select id="radar"><option value="radar" selected>레이더 (15초마다 2초 동안 보임)</option><option value="off">안 보임</option><option value="always">항상 보임</option></select>
-    <label class="check"><input type="checkbox" id="backOnly"> 등 뒤에서만 잡을 수 있음 (어려움)</label>
-    <label class="check"><input type="checkbox" id="shrink" checked> 마지막에 경기장 좁혀지기 (마지막 1분 또는 한 팀이 2명 이하일 때)</label>
-    <label class="check"><input type="checkbox" id="skills" checked> 유형별 스킬 쓰기 (K 키, 1분마다)</label>
+    <div class="settings9">    <label for="maxPlayers">참여 학생 수 (최대)<input id="maxPlayers" type="number" min="2" max="60" value="30"></label>
+    <label for="mapId">장소<select id="mapId"></select></label>
+    <label for="mapSize">장소 크기<select id="mapSize"></select></label>
+    <label for="durationMin">경기 시간 (분)<input id="durationMin" type="number" min="1" max="40" value="15"></label>
+    <label for="strategySec">작전 회의 시간 (초, 0이면 바로 시작)<input id="strategySec" type="number" min="0" max="600" value="120"></label>
+    <label for="abilityMode">캐릭터 능력<select id="abilityMode"></select></label>
+    <label>경기 방식 <select id="mode"><option value="classic">클래식</option><option value="escort">왕 호송전</option><option value="hill">거점 점령전</option><option value="flag">깃발 탈취전</option><option value="revive">부활전</option><option value="fog">안개 모드</option><option value="survival">서바이벌</option></select></label>
+
+
+    <label for="radar">미니맵에 상대 팀 표시<select id="radar"><option value="radar" selected>레이더 (15초마다 2초 동안 보임)</option><option value="off">안 보임</option><option value="always">항상 보임</option></select></label>
+
+
+
+</div><p id="explain9"></p><div class="switches9"><label class="check"><input type="checkbox" checked id="protect">연결 끊김 자동 정지</label>
+<label class="check"><input type="checkbox" checked id="fair">보호 중에는 서로 잡기 금지</label>
+<label class="check"><input type="checkbox" checked id="tactics">팀 작전판과 신호</label>
+<label class="check"><input type="checkbox" checked id="highlights">종료 후 명장면 재생</label>
+<label class="check"><input type="checkbox" id="bodyBlock" checked> 몸으로 길 막기 (캐릭터끼리 통과할 수 없음)</label>
+<label class="check"><input type="checkbox" id="backOnly"> 등 뒤에서만 잡을 수 있음 (어려움)</label>
+<label class="check"><input type="checkbox" id="shrink" checked> 마지막에 경기장 좁혀지기 (마지막 1분 또는 한 팀이 2명 이하일 때)</label>
+<label class="check"><input type="checkbox" id="skills" checked> 유형별 스킬 쓰기 (K 키, 1분마다)</label></div>
     <button id="createBtn" class="big">방 만들기</button>
   </div>
 </div>
@@ -100,7 +103,9 @@
         <div><label>캐릭터 능력</label><select id="s_abilityMode"></select></div>
         <div><label>미니맵 상대 표시</label><select id="s_radar"><option value="radar">레이더</option><option value="off">안 보임</option><option value="always">항상</option></select></div>
       </div>
-      <label class="check"><input type="checkbox" id="s_bodyBlock"> 몸으로 길 막기</label>
+      <label>경기 방식 <select id="s_mode"><option value="classic">클래식</option><option value="escort">왕 호송전</option><option value="hill">거점 점령전</option><option value="flag">깃발 탈취전</option><option value="revive">부활전</option><option value="fog">안개 모드</option><option value="survival">서바이벌</option></select></label>
+<label class="check"><input type="checkbox" checked id="s_protect">연결 끊김 자동 정지</label><label class="check"><input type="checkbox" checked id="s_fair">보호 중에는 서로 잡기 금지</label><label class="check"><input type="checkbox" checked id="s_tactics">팀 작전판과 신호</label><label class="check"><input type="checkbox" checked id="s_highlights">종료 후 명장면 재생</label>
+<label class="check"><input type="checkbox" id="s_bodyBlock"> 몸으로 길 막기</label>
       <label class="check"><input type="checkbox" id="s_backOnly"> 등 뒤에서만 잡을 수 있음</label>
       <label class="check"><input type="checkbox" id="s_shrink"> 마지막에 경기장 좁혀지기</label>
       <label class="check"><input type="checkbox" id="s_skills"> 유형별 스킬 (K)</label>
@@ -143,6 +148,6 @@
 <script src="/shared/render.js"></script>
 <script src="/shared/cards.js"></script>
 <script src="/shared/music.js"></script>
-<script src="/classroom.js"></script><script src="/broadcast-feed.js?v=83"></script><script src="/teacher.js?v=83"></script>
+<script src="/goals.js"></script><script src="/tactics.js"></script><script src="/records.js"></script><script src="/nine.js"></script><script src="/classroom.js"></script><script src="/broadcast-feed.js?v=90"></script><script src="/teacher.js?v=90"></script>
 </body>
 </html>

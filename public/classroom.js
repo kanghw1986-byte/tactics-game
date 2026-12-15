@@ -9,13 +9,11 @@ window.Classroom=(socket,teacher)=>{
  function notify(){banner.textContent=notice||(!socket.connected?'연결 끊김 · 재접속 중…':r?.paused?'일시정지 · 선생님이 재개할 때까지 기다려 주세요':'');banner.hidden=!banner.textContent}
  socket.on('connect',()=>{notice='';notify()});socket.on('disconnect',notify);socket.on('connect_error',notify);notify()
  socket.on('teacher:gone',()=>{notice='이전 방을 찾을 수 없습니다. 새 방을 만들어 주세요.';notify();setTimeout(()=>{notice='';notify()},7000);document.getElementById('setup')?.classList.remove('hidden');document.getElementById('dash')?.classList.add('hidden')})
+ Nine.init(socket,teacher,btn,modal,dialog,el,stage);
  const stats=btn('경기 기록',()=>{
    const rows=r.result?.rows;if(!rows)return
    dialog(r.round+'번째 경기 · '+(r.winner===null?'무승부':(r.winner?'빨강':'파랑')+' 팀 승리'))
-   const mvp=rows.filter(x=>x.score===rows[0]?.score&&x.catches>0)
-   modal.append(el('p',mvp.length?'🏅 MVP  '+mvp.map(x=>x.name).join(', '):'이번 경기 MVP 없음'))
-   const award=(key,title)=>{let v=Math.max(...rows.map(x=>x[key]));if(v>0){let names=rows.filter(x=>x[key]===v);modal.append(el('div',title+' · '+names[0].name+(names.length>1?' 외 '+(names.length-1)+'명':'')))}}
-   award('catches','최다 잡기');award('meters','최장 거리');award('time','최장 생존')
+   for(const text of Goals9.awards(rows))modal.append(el('div',text))
    const table=el('table');modal.append(table)
    for(let row of [['이름','잡기','생존','거리','점수','누적'],...rows.map(x=>[x.name,x.catches,x.time+'초',x.meters+'m',x.score,x.total])]){
      let tr=el('tr');for(let v of row)tr.append(el('td',String(v)));table.append(tr)

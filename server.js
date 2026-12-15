@@ -21,7 +21,7 @@ const PORT = process.env.PORT || 3000;
 const TICK_MS = 50;            // 1초에 20번 갱신
 const RADIUS = 14;             // 캐릭터 반지름
 const ATTACK_REACH = 14;       // 몸이 닿은 뒤 더 뻗을 수 있는 거리
-const ATTACK_COOLDOWN = 800;
+const ATTACK_COOLDOWN = Physics.ATTACK_COOLDOWN;
 const SAFE_AFTER_FIGHT = 3000; // 대결 후 살아남은 사람의 보호 시간 (대결 장면을 보는 동안)
 const SPEC = 2;                // 관전·심판 자리
 
@@ -39,6 +39,7 @@ app.get('/teacher', (req, res) => res.sendFile(path.join(__dirname, 'public', 't
 
 const server = http.createServer(app);
 const io = new Server(server);
+const Modes=require('./modes');
 const Wire = require('./public/shared/state-wire');
 const baselines = new WeakMap(); // transport only, never written to the database
 const compactGroup = code => code + ':wire83';
@@ -75,6 +76,14 @@ function lanAddresses() {
   return out;
 }
 
+const diagnostics=new WeakMap(), handovers=new WeakMap(), totals=new WeakMap()
+setInterval(()=>{
+ for(const r of rooms.values()){
+  if(!io.sockets.adapter.rooms.has(r.code+':teacher'))continue
+  const rows=[...r.players.values()].filter(p=>!p.bot).map(p=>({id:p.id,...(p.connected?diagnostics.get(p):{})}))
+  io.to(r.code+':teacher').emit('health9',{rows,bytes:totals.get(r)||0,storage:storeOK})
+ }
+},3000).unref()
 function newCode() {
   let code;
   do { code = String(Math.floor(1000 + Math.random() * 9000)); } while (rooms.has(code));
@@ -88,6 +97,9 @@ function cleanSettings(s = {}, prev = {}) {
   const base = { maxPlayers: 30, mapId: 'playground', mapSize: 'large', durationMin: 15, strategySec: 120, backOnly: false, bodyBlock: true, abilityMode: 'choose',
     shrink: true, radar: 'radar', skills: true, ...prev };
   return {
+    mode:['classic','escort','hill','flag','revive','fog','survival'].includes(s.mode)?s.mode:base.mode||'classic',
+    fair:s.fair??base.fair??false,protect:!!(s.protect??base.protect), tactics:s.tactics??base.tactics??true,
+    highlights:s.highlights??base.highlights??true,
     maxPlayers: clamp(parseInt(s.maxPlayers ?? base.maxPlayers, 10) || 30, 2, 60),
     mapId: MAPS[s.mapId] ? s.mapId : base.mapId,
     mapSize: SIZES[s.mapSize] ? s.mapSize : base.mapSize,
@@ -111,18 +123,15 @@ function pushOut(p, room, skip) { Physics.pushOut(p, obstaclesOf(room), room.map
 // 몸으로 길 막기: 살아 있는 캐릭터끼리는 겹치지 않음.
 // 가만히 서 있는 사람은 밀리지 않음. 단, 덩치가 2배 이상 큰 사람(수비수)은 작은 사람을 밀 수 있음
 function separatePlayers(room) {
-  const list = [...room.players.values()].filter(p => p.alive && p.team !== SPEC && p.card && !p.jumping);
-  for (let pass = 0; pass < 3; pass++) {
+  const list = [...room.players.values()].filter(p => p.alive && p.team !== SPEC && p.card);
+  for (let pass = 0; pass < 12; pass++) {
     let moved = false;
     for (let i = 0; i < list.length; i++) {
       for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
-        const min = a.r + b.r;
-        let dx = b.x - a.x, dy = b.y - a.y;
-        let d = Math.hypot(dx, dy);
-        if (d >= min) continue;
-        if (d < 0.01) { dx = 1; dy = 0; d = 1; } // 완전히 겹친 경우
-        const nx = dx / d, ny = dy / d, overlap = min - Math.min(d, min);
+        const hit=Physics.contact(a,b)
+        if(!hit||hit.overlap<.0001)continue
+        const {nx,ny,overlap}=hit
         let sa, sb; // 각자 밀려나는 비율
         if (a.moving && b.moving) { sa = b.mass / (a.mass + b.mass); sb = 1 - sa; }
         else if (a.moving !== b.moving) {
@@ -133,7 +142,7 @@ function separatePlayers(room) {
         } else { sa = sb = 0.5; }
         a.x -= nx * overlap * sa; a.y -= ny * overlap * sa;
         b.x += nx * overlap * sb; b.y += ny * overlap * sb;
-        pushOut(a, room); pushOut(b, room);
+        for(const p of [a,b])pushOut(p,room,p.jumping?(p.superJ?'all':'low'):undefined);
         moved = true;
       }
     }
@@ -267,7 +276,7 @@ function resume(r){
  shift(r,['phaseEndsAt','zoneStart','playStart'])
  for(const w of r.walls||[])shift(w,['until'])
  for(const p of r.players.values()){
-   shift(p,['lastAttack','safeUntil','jumpReady','jumpEnd','effectUntil','skillReady','outAt'])
+   shift(p,['lastAttack','safeUntil','jumpReady','jumpEnd','effectUntil','skillReady','outAt','respawn','lastSignal'])
    if(p.bot)shift(p.bot,['next','chaseEnd','restUntil','wUntil'])
    p.hist=[]
  }
@@ -276,10 +285,10 @@ function resume(r){
 function results(r,winner){
  const now=Date.now()
  const rows=[...r.players.values()].filter(p=>p.card).map(p=>{
-   const time=Math.max(0,Math.floor(((p.outAt||now)-(r.playStart||now))/1000))
+   const time=Math.max(0,Math.floor(((p.outAt||now)-(r.playStart||now)-(p.deadMs||0))/1000))
    const catches=p.catches||0,score=catches*3+(p.alive?1:0)
    p.points=(p.points||0)+score
-   return {name:p.name,id:p.id,team:p.team,catches,time,meters:Math.round((p.distance||0)/44),alive:p.alive,score,total:p.points}
+   return {defenses:p.defenses||0,reports:p.reports||0,assists:p.assists||0,comeback:p.comeback||0,name:p.name,id:p.id,team:p.team,catches,time,meters:Math.round((p.distance||0)/44),alive:p.alive,score,total:p.points}
  }).sort((a,b)=>b.score-a.score||b.time-a.time||b.meters-a.meters)
  r.wins=r.wins||[0,0];if(winner!==null)r.wins[winner]++
  r.round=(r.round||0)+1
@@ -312,7 +321,7 @@ async function recover(){
  for(const {data:r} of rows){
    if(!r||!r.players||!r.settings)continue
    r.specHistory=new Set(Array.isArray(r.specHistory)?r.specHistory:[]);r.players=new Map(r.players);r.map=buildMap(r.settings.mapId,r.settings.mapSize)
-   r.touched=now
+   r.touched=now;r.settings=cleanSettings(r.settings);r.plans||=[[],[]];r.objective||=Modes.create(r.map,blocked)
    for(const p of r.players.values()){p.connected=!!p.bot;p.socketId=null;p.input={x:0,y:0};if(r.phase==='lobby')expireLobby(r,p)}
    if(['play','strategy'].includes(r.phase))r.pausedAt=r.pausedAt||r.saved
    rooms.set(r.code,r)
@@ -331,11 +340,12 @@ async function saveRooms(){
 
 function startGame(room) {
  baselines.delete(room);
- room.fightCount=0;room.firstCatch='';
+ room.plans=[[],[]];room.lastObjective='';room.fightCount=0;room.firstCatch='';
  room.playStart=0;room.pausedAt=0;room.snapshot=null
- for(const p of room.players.values()){p.outAt=0;p.catches=0;p.distance=0;p.lastPos=null;p.input={x:0,y:0}}
+ for(const p of room.players.values()){p.deadMs=0;p.defenses=0;p.reports=0;p.assists=0;p.comeback=0;p.lastSignal=0;p.respawn=0;p.outAt=0;p.catches=0;p.distance=0;p.lastPos=null;p.input={x:0,y:0}}
 
   room.map = buildMap(room.settings.mapId, room.settings.mapSize);
+  room.objective=Modes.create(room.map,blocked);
   room.intel = { 0: [], 1: [], 2: [] };
   room.exposed = { 0: {}, 1: {} };
   room.log = [];
@@ -404,8 +414,15 @@ function eliminate(room, p, why) {
 
 // 왕이 아웃됐거나 한 팀이 모두 아웃되면 경기 끝
 function checkEnd(room, outs) {
+  if(Modes.points(room.settings.mode)){
+    for(const p of outs)p.respawn=Date.now()+8000
+    return false
+  }
+  if(room.settings.mode==='survival'&&!aliveCount(room,0)&&!aliveCount(room,1)){endGame(room,null,'양 팀 동시 전멸');return true}
+  if(room.settings.mode!=='survival'){
   const kingOut = outs.find(p => p.card && p.card.type === 'king');
   if (kingOut) { endGame(room, 1 - kingOut.team, `${teamName(kingOut.team)}의 왕이 ${kingOut.zoneOut ? '경기장 밖에서 아웃되었습니다' : '잡혔습니다'}.`); return true; }
+  }
   for (const t of [0, 1]) {
     if (aliveCount(room, t) === 0) { endGame(room, 1 - t, `${teamName(t)}이 모두 아웃되었습니다.`); return true; }
   }
@@ -421,7 +438,7 @@ function sendTeacherCards(room) {
 function endGame(room, winner, reason) {
   resume(room);room.phase = 'ended';
   room.winner = winner;
-  room.result = { reason,rows:results(room,winner) };
+  room.result = { id:newToken(),reason,rows:results(room,winner) };
   const reveal = [...room.players.values()].filter(p => p.card).map(p => ({ id: p.id, card: p.card }));
   room.reveal = reveal;
   io.to(room.code).emit('reveal', reveal);
@@ -437,6 +454,10 @@ function aliveCount(room, team) {
 
 // 시간이 끝났을 때: 인원이 다르면 "살아남은 비율"로 비교
 function judgeBySurvivors(room, prefix) {
+  if(Modes.points(room.settings.mode)&&room.objective){
+    const [a,b]=room.objective.score.map(Math.floor)
+    return endGame(room,a===b?null:a>b?0:1,prefix+' · 목표 점수 '+a+' : '+b)
+  }
   const a = [aliveCount(room, 0), aliveCount(room, 1)];
   const n = room.size || [1, 1];
   const r = [a[0] / Math.max(1, n[0]), a[1] / Math.max(1, n[1])];
@@ -461,7 +482,8 @@ function posAt(p, t) {
 function attack(room, a, v) {
   const now = Date.now();
   if (room.phase !== 'play' || !a.alive || !a.card || !Rules.canAttack(a.card) || a.jumping) return;
-  if (now - a.lastAttack < ATTACK_COOLDOWN) return;
+  if (room.settings.fair && a.safeUntil>now) return;
+  if (now - a.lastAttack < ATTACK_COOLDOWN) { if(a.socketId)io.to(a.socketId).emit('catchWait',ATTACK_COOLDOWN-(now-a.lastAttack)); return; }
   a.lastAttack = now;
   if (a.effect === 'hide') a.effect = null; // 숨기 중에 잡기를 하면 숨기가 풀림
   const from = [{ x: a.x, y: a.y }];
@@ -483,10 +505,19 @@ function attack(room, a, v) {
   }
   if (!target) { if (a.socketId) io.to(a.socketId).emit('miss'); return; }
 
+  const counts=[aliveCount(room,0),aliveCount(room,1)]
   const r = Rules.resolve(a.card, target.card);
   const outs = [];
   if (r.attackerOut) { a.outAt=now;target.catches++;a.alive = false; outs.push(a); }
   if (r.defenderOut) {target.outAt=now;a.catches++; target.alive = false; outs.push(target); }
+  for(const victim of outs){
+    const w=victim===a?target:a
+    if(room.settings.mode==='revive')room.objective.score[w.team]++
+    if(counts[w.team]<counts[victim.team])w.comeback++
+    const mates=members(room,w.team).filter(p=>p.alive&&p!==w&&Math.hypot(p.x-w.x,p.y-w.y)<165)
+    if(mates.some(p=>p.card?.type==='king'))w.defenses++
+    for(const p of mates)p.assists++
+  }
   for (const p of [a, target]) if (p.alive) p.safeUntil = now + SAFE_AFTER_FIGHT;
 
   // 대결 장면: 두 사람에게 서로의 카드와 이유를 보여 줌 (선생님 화면에도)
@@ -509,7 +540,7 @@ function attack(room, a, v) {
   // 첩보원: 상대 계급을 우리 팀에게 알려줌 (지도에서도 그 상대 머리 위에 카드가 보임)
   for (const [spy, other] of [[a, target], [target, a]]) {
     if (spy.card.type === 'spy' && other.card.type !== 'spy') {
-      const info = `🕵️ 첩보원 ${spy.name}의 보고: ${other.name}의 계급은 [${Rules.cardName(other.card)}] 입니다. 이제 지도에서 ${other.name} 머리 위에 카드가 보여요.`;
+      spy.reports++;const info = `🕵️ 첩보원 ${spy.name}의 보고: ${other.name}의 계급은 [${Rules.cardName(other.card)}] 입니다. 이제 지도에서 ${other.name} 머리 위에 카드가 보여요.`;
       room.intel[spy.team].push(info);
       addLog(room, info, spy.team);
     }
@@ -602,6 +633,7 @@ function botThink(room, p, now) {
   for (const d of room.players.values()) {
     if (d.team === p.team || d.team === SPEC || !d.alive) continue;
     const dist = Math.hypot(d.x - p.x, d.y - p.y);
+    if(room.settings.mode==='fog'&&dist>310)continue
     if (d.effect === 'hide' && dist > 120) continue; // 숨은 상대는 가까이 와야 알아챔
     if (dist < fd) { fd = dist; foe = d; }
   }
@@ -637,6 +669,8 @@ function botThink(room, p, now) {
     }
     tx = b.wx; ty = b.wy; run = st > 0.8 && Math.random() < 0.3;
   }
+  const goal=Modes.goal(room,p)
+  if(goal&&fd>60){tx=goal.x;ty=goal.y;run=true}
   // 장애물에 막혀 못 움직이면 다른 쪽으로
   const movedLittle = Math.hypot(p.x - b.lx, p.y - b.ly) < 3 && (p.input.x || p.input.y);
   b.stuck = movedLittle ? b.stuck + 1 : 0;
@@ -660,7 +694,7 @@ function tick(room, dt) {if(room.pausedAt)return;
   if (room.phase === 'strategy' && now >= room.phaseEndsAt) {
     beginPlay(room, now);
     sendLobby(room);
-    addLog(room, '🏁 경기 시작! 상대 팀의 왕을 찾아 잡으세요.');
+    addLog(room,'🏁 경기 시작! '+({escort:'우리 왕을 상대 기지까지 호송하세요.',hill:'중앙 거점을 단독으로 45초 점령하세요.',flag:'상대 깃발을 우리 기지에 세 번 가져오세요.',revive:'잡기 횟수가 많은 팀이 이깁니다.',survival:'경기장 안에서 끝까지 살아남으세요.'}[room.settings.mode]||'상대 팀의 왕을 찾아 잡으세요.'));
   }
   if (room.phase === 'play' && now >= room.phaseEndsAt) return judgeBySurvivors(room, '시간 종료');
   if (room.phase !== 'play' && room.phase !== 'strategy') return;
@@ -668,7 +702,8 @@ function tick(room, dt) {if(room.pausedAt)return;
   let zone = null;
   if (room.phase === 'play') {
     // 경기장 좁혀지기: 마지막 1분이 되거나, 한 팀이 2명 이하로 남으면 시작
-    if (room.settings.shrink && !room.zoneStart) {
+    if(room.settings.mode==='survival'&&!room.zoneStart&&now-room.playStart>=Math.min(30000,room.settings.durationMin*15000))room.zoneStart=now
+    if (room.settings.shrink && !['escort','flag','hill','revive','survival'].includes(room.settings.mode) && !room.zoneStart) {
       const total = room.settings.durationMin * 60000;
       // 경기 시간이 2분보다 짧으면 마지막 절반부터
       const late = room.phaseEndsAt - now <= (total >= 120000 ? ZONE_LATE_MS : total / 2);
@@ -681,12 +716,21 @@ function tick(room, dt) {if(room.pausedAt)return;
     zone = room.zoneStart ? Physics.zoneRect(room.map, room.zoneStart, now) : null;
     room.walls = room.walls.filter(w => w.until > now);
     const zoneOuts = [];
+    for(const p of room.players.values())if(!p.alive&&p.respawn&&now>=p.respawn){
+      const pos=spawnPoint(p.team,room.map,[...room.players.values()].filter(x=>x.alive))
+      p.deadMs=(p.deadMs||0)+Math.max(0,now-p.outAt)
+      Object.assign(p,pos,{alive:true,respawn:0,outAt:0,safeUntil:now+2500,outside:0,zoneOut:false,jumping:false,superJ:false,st:Abilities.get(p.type).stamina,tired:false,effect:null,hist:[],lastPos:null,input:{x:0,y:0}})
+      sendCard(room,p);sendLobby(room)
+    }
 
     for (const p of room.players.values()) {
       if (!p.alive || p.team === SPEC || !p.card) continue;
       const A = Abilities.get(p.type);
+      p.fromX=p.x;p.fromY=p.y;
       if (p.effect && now >= p.effectUntil) p.effect = null;
       if (p.bot) botThink(room, p, now);
+      if(room.phase!=='play')return;
+      if(!p.alive)continue;
       if (p.jumping) { // 점프 중: 정해진 방향으로 빠르게 날아감, 낮은 장애물(슈퍼 점프는 모든 장애물)은 넘어감
         p.x += p.jdx * p.jumpV * dt; p.y += p.jdy * p.jumpV * dt;
         pushOut(p, room, p.superJ ? 'all' : 'low');
@@ -738,6 +782,12 @@ function tick(room, dt) {if(room.pausedAt)return;
       if (eliminate(room, p, '경기장 밖에 너무 오래 있어서 아웃되었습니다.')) return;
     }
   }
+  if(room.objective&&room.settings.mode!=='classic'){
+    const win=room.phase==='play'&&Modes.step(room,dt)
+    const obj=Modes.snapshot(room),key=JSON.stringify(obj)
+    if(key!==room.lastObjective){room.lastObjective=key;io.to(room.code).emit('goal9',obj)}
+    if(win)return endGame(room,...win)
+  }
   const sinceStart = room.playStart ? (now - room.playStart) / 1000 : 0;
   const radarMode = room.settings.radar;
   const radar = room.phase === 'play' && radarMode !== 'off' &&
@@ -785,12 +835,21 @@ io.on('connection', (socket) => {
   let lastChat = 0;
   if (TEST_LAG_MS) socket.use((packet, next) => setTimeout(next, TEST_LAG_MS / 2));
 
+  socket.conn.on('packetCreate',packet=>{
+    if(room&&typeof packet.data==='string')totals.set(room,(totals.get(room)||0)+Buffer.byteLength(packet.data))
+  })
+  socket.on('health9',d=>{
+    if(!player||!d)return
+    const num=v=>clamp(Math.round(+v||0),0,9999)
+    diagnostics.set(player,{ms:num(d.ms),fps:num(d.fps),gpu:!!d.gpu,hidden:!!d.hidden,at:Date.now()})
+  })
   const touch = () => { if (room) room.touched = Date.now(); };
   const teacherOnly = (fn) => (...args) => { if (room && isTeacher) { touch(); fn(...args); } };
   const editable = () => room.phase === 'lobby' || room.phase === 'ended';
 
   function joinTeacher(r) {
     room = r; isTeacher = true;
+    if(r.objective)socket.emit("goal9",Modes.snapshot(r));
     subscribeState(socket,r); socket.join(r.code + ':teacher');
     if(r.snapshot&&r.pausedAt)socket.emit('state',r.snapshot);socket.emit('teacher:ok', { storage:storeOK,code: r.code, token: r.teacherToken, addresses: lanAddresses(), port: PORT });
     sendLobby(r);
@@ -800,6 +859,13 @@ io.on('connection', (socket) => {
     socket.emit('chatlog', r.chat);
   }
 
+  socket.on('transfer9',teacherOnly((id,ack)=>{
+    const p=room.players.get(id)
+    if(!room.pausedAt||!p||p.connected||p.bot||typeof ack!=='function')return
+    const key=crypto.randomBytes(5).toString('hex')
+    handovers.set(p,{key,until:Date.now()+120000})
+    ack(key)
+  }))
   socket.on('teacher:qr',teacherOnly((url,ack)=>{
    if(typeof ack==='function'&&typeof url==='string'&&url.length<450&&/^https?:/.test(url))require('qrcode').toDataURL(url,{width:300,margin:2}).then(ack).catch(()=>ack(null))
  }))
@@ -947,6 +1013,11 @@ io.on('connection', (socket) => {
     if (!name) return reply({ error: '이름을 입력하세요.' });
 
     let p = [...r.players.values()].find(x => token && x.token === token);
+    if(!p&&r.pausedAt&&token){
+      p=[...r.players.values()].find(x=>!x.connected&&handovers.get(x)?.key===token&&handovers.get(x).until>Date.now())
+      if(p){p.token=newToken();look=null}
+    }
+    if(p)handovers.delete(p)
     if (!p) {
       if (r.phase !== 'lobby' && r.phase !== 'ended') return reply({ error: '이미 경기가 진행 중이에요. 다음 경기에 참여하세요.' });
       if (r.players.size >= r.settings.maxPlayers) return reply({ error: '방 인원이 가득 찼어요.' });
@@ -966,6 +1037,8 @@ io.on('connection', (socket) => {
     if (prev && prev.id !== socket.id) prev.disconnect(true);
     room = r; player = p; touch();
     subscribeState(socket,r); socket.join(r.code + ':t' + p.team);
+    if(r.objective)socket.emit('goal9',Modes.snapshot(r))
+    if(r.phase==='strategy'&&p.team<2)socket.emit('plan9',r.plans?.[p.team]||[])
     reply({ ok: true, token: p.token });
     sendCard(r, p);if(r.snapshot&&r.pausedAt)socket.emit('state',r.snapshot);
     if (p.team !== SPEC) socket.emit('team', teamInfo(r, p.team));
@@ -1021,6 +1094,26 @@ io.on('connection', (socket) => {
     sendLobby(room);
   });
 
+  socket.on('plan9',data=>{
+    if(!player?.alive||player.team>1||room.phase!=='strategy'||room.pausedAt||!room.settings.tactics)return
+    const list=room.plans[player.team],now=Date.now()
+    if(now-player.lastPlan<150)return
+    player.lastPlan=now
+    if(data==='undo'){
+      const i=list.map(v=>v.id).lastIndexOf(player.id);if(i<0)return
+      list.splice(i,1)
+    }else{
+      if(!Array.isArray(data)||data.length!==6||!data.every(Number.isFinite))return
+      list.push({id:player.id,name:player.name,role:['공격','수비','정찰','호위'][data[5]]||'공격',coords:data.slice(0,4).map(x=>clamp(Math.round(x),0,1000)),tool:clamp(Math.floor(data[4]),0,4)})
+      if(list.length>60)list.shift()
+    }
+    io.to(room.code+':t'+player.team).emit('plan9',list)
+  })
+  socket.on('ping9',i=>{
+    if(!player?.alive||player.team>1||room.phase!=='play'||room.pausedAt||!room.settings.tactics||!Number.isInteger(i)||i<0||i>4||Date.now()-player.lastSignal<3000)return
+    player.lastSignal=Date.now()
+    io.to(room.code+':t'+player.team).emit('ping9',{i,x:player.x,y:player.y,name:player.name})
+  })
   socket.on('student:attack', (v) => { if(room?.pausedAt)return; if (room && player) { touch(); attack(room, player, v); } });
 
   socket.on('chat', (text) => {
@@ -1045,6 +1138,11 @@ io.on('connection', (socket) => {
   socket.on('disconnect', () => {
     if (player && room && player.socketId === socket.id) {
       player.connected = false;
+      diagnostics.delete(player)
+      if(room.settings.protect&&(player.alive||Modes.points(room.settings.mode))&&player.team!==SPEC&&['strategy','play'].includes(room.phase)){
+        freeze(room)
+        io.to(room.code+':teacher').emit('toast',player.name+' 연결 끊김 · 일시정지')
+      }
       player.input = { x: 0, y: 0 };
       // 대기실에서 나가면 명단에서 뺌 (같은 탭에서 다시 들어오면 새로 등록)
       if (room.phase === 'lobby') expireLobby(room,player);

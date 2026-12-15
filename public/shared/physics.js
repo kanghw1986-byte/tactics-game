@@ -75,5 +75,28 @@
     return v;
   }
 
-  return { RADIUS, clamp, pushOut, overlaps, zoneRect, outsideZone, speedOf, SHRINK_TIME, OUTSIDE_SLOW, OUTSIDE_DRAIN, OUTSIDE_LIMIT };
+  // Sweep relative motion to stop fast players exchanging sides between ticks.
+  function contact(a,b) {
+    const r=a.r+b.r, x=b.x-a.x,y=b.y-a.y
+    const u=(b.fromX??b.x)-(a.fromX??a.x),v=(b.fromY??b.y)-(a.fromY??a.y)
+    const dx=x-u,dy=y-v, vv=dx*dx+dy*dy, approach=-(u*dx+v*dy)
+    const gap=u*u+v*v-r*r
+    if(gap>=-.001 && approach>0 && vv>0){
+      const disc=approach*approach-vv*Math.max(0,gap)
+      if(disc>0){
+        const t=(approach-Math.sqrt(disc))/vv
+        if(t>=0&&t<1){
+          const nx=(u+t*dx)/r,ny=(v+t*dy)/r
+          return {nx,ny,overlap:r-x*nx-y*ny}
+        }
+      }
+    }
+    const d=Math.hypot(x,y)
+    if(d>=r-.0001)return null
+    const old=Math.hypot(u,v)
+    const useOld=old>.001&&(x*u+y*v<=0||d<.001)
+    const nx=useOld?u/old:d?x/d:1,ny=useOld?v/old:d?y/d:0
+    return {nx,ny,overlap:r-x*nx-y*ny}
+  }
+  return { contact, ATTACK_COOLDOWN:800, RADIUS, clamp, pushOut, overlaps, zoneRect, outsideZone, speedOf, SHRINK_TIME, OUTSIDE_SLOW, OUTSIDE_DRAIN, OUTSIDE_LIMIT };
 });
