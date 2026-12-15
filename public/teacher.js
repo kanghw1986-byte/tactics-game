@@ -20,7 +20,7 @@
       sel.appendChild(o);
     }
   }
-  $('mapSize').value = 'large';
+  $('mapId').value='playground';$('mapSize').value = 'large';
   for (const sel of [$('abilityMode'), $('s_abilityMode')]) {
     for (const [id, name] of Object.entries(Abilities.MODES)) {
       const o = document.createElement('option'); o.value = id; o.textContent = name; sel.appendChild(o);

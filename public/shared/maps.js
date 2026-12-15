@@ -97,10 +97,36 @@
         { shape: 'rect', x: 840, y: 380, w: 40, h: 40, color: '#95a5a6', label: '' },
       ],
     },
+    school: {
+      name:'학교 건물 내부',ground:'#d6c5ae',
+      deco:[{shape:'rect',x:0,y:311,w:1200,h:178,color:'#e8e4d8'}, {shape:'rect',x:520,y:0,w:160,h:800,color:'#e8e4d8'}],
+      obstacles:[0,1].flatMap(side=>[0,1].flatMap(row=>{
+        const list=[], put=(x,y,w,h,kind,label,color)=>list.push({shape:'rect',x:side?1200-x-w:x,y:row?800-y-h:y,w,h,kind,label,color})
+        for(const x of [130,508])for(const y of [0,204]) put(x,y,14,y?100:112,'partition','','#657878')
+        for(const [x,w] of [[144,45],[275,98],[459,49]])put(x,290,w,14,'partition','','#657878')
+        put(235,8,178,11,'board','칠판','#226456')
+        for(const x of [200,365])for(const y of [92,205])put(x,y,80,32,'desk','책상','#ae7844')
+        put(8,252,36,72,'locker','사물함','#5e91ac')
+        return list
+      }))
+    },
+    forest:{
+      name:'학교 숲',ground:'#759b52',
+      deco:[{shape:'rect',x:0,y:345,w:1200,h:110,color:'#bca276'},{shape:'rect',x:545,y:0,w:110,h:800,color:'#bca276'}],
+      obstacles:[0,1].flatMap(side=>{
+        const X=x=>side?1200-x:x
+        return [...trees([[55,64],[186,165],[340,64],[480,182],[70,276],[350,290],[202,414],[463,468],[75,570],[253,622],[375,527],[485,725],[107,739]].map(([x,y])=>[X(x),y])),
+          ...[[280,195],[104,470],[414,635]].map(([x,y])=>({shape:'circle',kind:'rock',x:X(x),y,r:36,color:'#747b70',label:'바위'})),
+          ...[[400,360],[218,713],[110,217]].map(([x,y])=>({shape:'rect',kind:'log',x:X(x)-54,y,w:108,h:23,label:'통나무',color:'#885934'}))]
+      })
+    },
+
+
   };
 
   // 넓어진 공간에 더 놓을 장애물 (장소마다 다름)
   const EXTRAS = {
+ forest:[{shape:'circle',r:26,kind:'tree',color:'#36783e',label:''},{shape:'circle',r:32,kind:'rock',color:'#788179',label:'바위'}],
     playground: [
       { shape: 'circle', r: 26, color: '#3f7d3a', label: '', kind: 'tree' },
       { shape: 'circle', r: 30, color: '#2f6b2b', label: '', kind: 'tree' },
@@ -173,7 +199,7 @@
     return n;
   }
 
-  const LOW = new Set(['벤치', '허들', '평균대', '뜀틀', '타이어', '화단', '의자']);
+  const LOW = new Set(['책상','통나무','벤치', '허들', '평균대', '뜀틀', '타이어', '화단', '의자']);
   const cache = {};
   function buildMap(mapId, sizeId) {
     const key = mapId + ':' + sizeId;
@@ -204,7 +230,7 @@
     }
 
     // 넓어진 만큼 장애물을 더 흩뿌림 (방마다 똑같이 나오도록 고정된 난수 사용)
-    if (s > 1) {
+    if (s > 1 && mapId!=='school') {
       const rand = rng(mapId.length * 7919 + Math.round(s * 100));
       const want = Math.round(base.obstacles.length * (s * s - 1) * 0.45);
       const pool = EXTRAS[mapId] || EXTRAS.playground;
@@ -225,7 +251,7 @@
     }
     // 낮은 장애물: 점프로 넘을 수 있음
     for (const o of obs) o.low = LOW.has(o.label) || o.kind === 'cone';
-    map.obstacles = obs;
+    map.obstacles = mapId==='school'?base.obstacles.map(o=>({...o,x:o.x*s,y:o.y*s,w:o.w*s,h:o.h*s,low:o.kind==='desk'})):obs;
     cache[key] = map;
     return map;
   }

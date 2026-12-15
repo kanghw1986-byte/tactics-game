@@ -119,7 +119,7 @@
     if (s % 4 !== 1) bass(t, P.root + (s % 8 === 6 ? 12 : 0), sp * 0.9, 0.2);
     const arpEvery = L === 2 ? 1 : 2;
     if (s % arpEvery === 0) {
-      const i = ARP[(s / arpEvery) % 8];
+      const pattern = bar % 8 < 4 ? ARP : [2,1,0,1,0,2,1,0]; const i = pattern[(s / arpEvery) % 8];
       lead(t, P.chord[i] + 12 + (L === 2 && bar % 2 ? 12 : 0), sp * arpEvery * 0.8, L === 2 ? 0.035 : 0.045);
     }
     if (L === 2 && s === 0) noise(t, 0.12, 0.8, 'highpass', 5000);  // 심벌
@@ -149,7 +149,7 @@
     if (ctx.state === 'suspended') ctx.resume();
     if (timer) return;
     level = want; step = 0; bar = 0; nextTime = ctx.currentTime + 0.08;
-    fade(0.55, 0.8);
+    fade(0.33, 0.8);
     timer = setInterval(tick, 25);
   }
   function halt(sec = 0.6) {

@@ -1,4 +1,4 @@
-// 3D 화면 (시험판) – 학생 화면에서 [화면] 버튼으로 켬
+// 3D 경기 화면 – 학생 화면에서 [화면] 버튼으로 켬
 // 'tilt': 비스듬히 위에서 내려다보기 / 'fps': 1인칭 (내 눈으로 보기)
 // 게임 규칙·판정은 그대로 서버가 하고, 이 파일은 그리기만 함. 게임 좌표 (x, y) → 3D 좌표 (x, 높이, y)
 (function () {
@@ -7,7 +7,7 @@
   const EYE = 52;           // 1인칭 눈 높이
   const P = {};
   for (const part of window.Looks.PARTS) P[part.key] = part;
-  let THREE = null, loading = null;
+  let Campus, THREE = null, loading = null;
 
   function supported() {
     try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); }
@@ -16,7 +16,7 @@
   // 3D 도구(Three.js)는 3D를 켤 때만 내려받음 (2D만 쓰면 느려지지 않게)
   function load() {
     if (THREE) return Promise.resolve(THREE);
-    if (!loading) loading = import('/vendor/three.module.js').then((m) => (THREE = m));
+    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/campus.js')]).then(([m,world])=>{Campus=world;return THREE=m});
     return loading;
   }
   function create(stage) { return load().then(() => new View(stage)); }
@@ -58,50 +58,47 @@
     return g;
   }
 
-  // ---------- 캐릭터 (블록 장난감 모양) ----------
-  function makeChar(look) {
+  // ---------- 선수와 착용 소품 ----------
+  function makeChar(look,team,index) {
     look = look || {};
     const skin = P.skin.colors[look.skin || 0], hc = P.hairColor.colors[look.hairColor || 0], oc = P.outfit.colors[look.outfit || 0];
     const g = new THREE.Group(), body = new THREE.Group();
     g.add(body);
     const add = (geo, color, sx, sy, sz, x, y, z) => { const m = mesh(geo, color, sx, sy, sz, x, y, z, true); body.add(m); return m; };
-    const legL = add(BOX, '#3a3f55', 9, 22, 10, -6, 11, 0), legR = add(BOX, '#3a3f55', 9, 22, 10, 6, 11, 0);
-    add(BOX, oc, 26, 26, 16, 0, 35, 0);
-    const armL = add(BOX, oc, 7, 22, 8, -17, 36, 0), armR = add(BOX, oc, 7, 22, 8, 17, 36, 0);
-    add(BOX, skin, 22, 22, 22, 0, 59, 0);
-    add(BOX, '#222222', 4, 4, 1, -5, 61, 11.2); add(BOX, '#222222', 4, 4, 1, 5, 61, 11.2);
-    const hair = look.hair || 0;
-    if (hair !== 4) { // 까까머리는 머리카락 없음
-      add(BOX, hc, 24, 7, 24, 0, 72, 0);
-      add(BOX, hc, 24, hair === 2 || hair === 6 ? 26 : 14, 6, 0, hair === 2 || hair === 6 ? 57 : 64, -10);
-      if (hair === 3) { add(BOX, hc, 6, 14, 6, -15, 62, -4); add(BOX, hc, 6, 14, 6, 15, 62, -4); }
-      if (hair === 5) add(CONE, hc, 8, 12, 8, 0, 81, 0);
+    const athlete=Campus.runner(index,team,look)
+    const base=new THREE.Group();base.scale.setScalar(44);base.add(athlete.model);body.add(base)
+    const hat=look.hat||0,acc=look.acc||0
+    const parts=[]
+    function wear(bone,geo,color,w,h,d,x,y,z){
+      const m=add(geo,color,w,h,d,x,y,z);parts.push(m)
+      athlete.attach(bone,m)
+      return m
     }
-    const hat = look.hat || 0;
-    if (hat === 6 || hat === 7) { // 고양이 귀 / 토끼 귀
-      const eh = hat === 7 ? 18 : 8;
-      add(BOX, hc, 5, eh, 4, -7, 76 + eh / 2, 0); add(BOX, hc, 5, eh, 4, 7, 76 + eh / 2, 0);
-    } else if (hat === 3) add(BOX, HAT_COLOR[hat], 25, 4, 25, 0, 70, 0);
-    else if (hat === 4) { add(BOX, HAT_COLOR[hat], 4, 12, 12, -13, 62, 0); add(BOX, HAT_COLOR[hat], 4, 12, 12, 13, 62, 0); }
-    else if (hat > 0) {
-      add(BOX, HAT_COLOR[hat], 26, 8, 26, 0, 78, 0);
-      if (hat === 1) add(BOX, HAT_COLOR[hat], 22, 2, 12, 0, 74, 16);
-      if (hat === 5) add(CYL, HAT_COLOR[hat], 22, 2, 22, 0, 75, 0);
+    const head=(...args)=>wear('Head',...args),back=(...args)=>wear('spine_03',...args)
+    if(hat===6||hat===7)for(let side of [-1,1])head(hat===6?CONE:BALL,hc,1.9,hat===6?5:4.5,1.6,side*3.1,hat===6?7:8,0)
+    if(hat===3)head(CYL,HAT_COLOR[hat],5.6,1.3,5.6,0,3,0)
+    if(hat===4)for(let side of [-1,1])head(BALL,HAT_COLOR[hat],1.3,2.1,2.1,side*5,1,0)
+    if([1,2,5].includes(hat)){
+      head(BALL,HAT_COLOR[hat],5.7,3.4,5.9,0,4.2,0)
+      if(hat===1)head(BALL,HAT_COLOR[hat],4.3,.42,3.4,0,3.4,4.8)
+      if(hat===5)head(CYL,HAT_COLOR[hat],8.5,.6,8.5,0,3.2,0)
     }
-    const acc = look.acc || 0;
-    if (acc === 1 || acc === 2) add(BOX, acc === 2 ? '#111111' : '#90a4ae', 20, 4, 2, 0, 61, 11.8);
-    if (acc === 3) add(BOX, '#c62828', 24, 30, 2, 0, 36, -9);
-    if (acc === 4) add(BOX, '#8d5a2b', 18, 20, 8, 0, 38, -12);
-    if (acc === 5) add(BOX, '#e53935', 26, 5, 20, 0, 48, 0);
-    if (acc === 6) { add(BOX, '#ffffff', 22, 16, 2, -14, 44, -10); add(BOX, '#ffffff', 22, 16, 2, 14, 44, -10); }
+    if(acc===1||acc===2){
+      for(let side of [-1,1])head(BALL,acc===1?'#597185':'#1c2331',1.45,1,.32,side*1.75,1.5,4.6)
+      head(BOX,'#314252',1,.25,.22,0,1.5,4.6)
+    }
+    if(acc===3)back(BOX,'#bc3d39',13,17,.7,0,-6,-5.7)
+    if(acc===4)back(BALL,'#986340',5.6,6.9,3.5,0,-3,-5)
+    if(acc===5)back(CYL,'#d53e31',5.6,2,5.6,0,5,0)
+    if(acc===6)for(let side of [-1,1])back(BALL,'#fffdf9',5,3.6,1.1,side*6,0,-5)
     // 발밑 팀 고리
-    const ring = new THREE.Mesh(new THREE.RingGeometry(19, 26, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(14, 17, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 1.5;
     g.add(ring);
     // 이름표 (그림 한 장으로 만든 팻말, 늘 화면을 바라봄)
     const tag = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }));
     g.add(tag);
-    return { g, body, legL, legR, armL, armR, ring, tag, tagKey: '', jy: 0, walk: 0, px: null, py: null, alpha: 1 };
+    return { g, body, athlete, parts, ring, tag, tagKey: '', jy: 0, walk: 0, px: null, py: null, alpha: 1 };
   }
   function setAlpha(c, a) {
     if (c.alpha === a) return;
@@ -140,7 +137,7 @@
     this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'low-power' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25)); // 느린 크롬북을 위해 해상도를 조금 낮춤
     this.scene = new T.Scene();
-    this.scene.background = new T.Color('#9fd3ff');
+    this.scene.background = Campus.sky;
     this.camera = new T.PerspectiveCamera(55, 1, 4, 9000);
     this.scene.add(new T.HemisphereLight('#ffffff', '#5b6b4a', 2.2));
     const sun = new T.DirectionalLight('#ffffff', 1.6);
@@ -150,7 +147,7 @@
     this.chars = new Map();
     this.wallGroup = new T.Group(); this.scene.add(this.wallGroup);
     this.zoneGroup = null; this.zoneKey = '';
-    this.yaw = 0;                    // 1인칭에서 보는 방향 (0 = 지도 위쪽)
+    this.pitch=-.065;this.quality=1;this.auto=true;this.streak=0;this.yaw = 0;                    // 1인칭에서 보는 방향 (0 = 지도 위쪽)
     this.camPos = null;
     this.fps = 0; this.frames = 0; this.fpsT = performance.now(); this.lastT = performance.now();
     this.size = { w: 0, h: 0 };
@@ -164,7 +161,10 @@
     const key = map.id + ':' + map.W + 'x' + map.H;
     if (this.mapKey === key) return;
     this.mapKey = key;
-    if (this.mapGroup) this.scene.remove(this.mapGroup);
+    if(this.mapGroup){
+      this.scene.remove(this.mapGroup);this.mapGroup.userData.grain?.dispose()
+      this.mapGroup.traverse(m=>{if(m.isInstancedMesh)m.dispose();else if(m.isSprite||m===this.mapGroup.children[0]){m.material.map?.dispose();m.material.dispose();if(!m.isSprite)m.geometry.dispose()}})
+    }
     const T = THREE, g = new T.Group();
     // 바닥: 2D 지도 그림을 그대로 바닥 무늬로 씀 (선, 모래밭, 팀 구역 등)
     const tex = new T.CanvasTexture(Render.mapThumb(map, Math.min(2048, map.W)));
@@ -182,10 +182,10 @@
     g.add(mesh(BOX, '#e8e8e8', map.W + t * 2, fh, t, map.W / 2, fh / 2, map.H + t / 2));
     g.add(mesh(BOX, '#e8e8e8', t, fh, map.H, -t / 2, fh / 2, map.H / 2));
     g.add(mesh(BOX, '#e8e8e8', t, fh, map.H, map.W + t / 2, fh / 2, map.H / 2));
-    for (const o of map.obstacles) g.add(obstacleMesh(o));
+    const handled=Campus.build(g,map,ground);for(const o of map.obstacles)if(!handled.has(o))g.add(obstacleMesh(o));
     // 장애물 이름 (정글짐, 구령대 …)
     for (const o of map.obstacles) {
-      if (!o.label) continue;
+      if (!o.label||handled.has(o)) continue;
       const c = document.createElement('canvas'), x = c.getContext('2d');
       c.width = 256; c.height = 48;
       x.font = 'bold 30px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -204,7 +204,7 @@
     const key = z ? [z.x0, z.y0, z.x1, z.y1].map(Math.round).join(',') : '';
     if (key === this.zoneKey) return;
     this.zoneKey = key;
-    if (this.zoneGroup) this.scene.remove(this.zoneGroup);
+    if(this.zoneGroup){this.zoneGroup.children.forEach(m=>{m.geometry.dispose();m.material.dispose()});this.scene.remove(this.zoneGroup)}
     this.zoneGroup = null;
     if (!z) return;
     const T = THREE, g = new T.Group();
@@ -240,7 +240,7 @@
     w = Math.max(1, Math.round(w)); h = Math.max(1, Math.round(h));
     if (w === this.size.w && h === this.size.h) return;
     this.size = { w, h };
-    this.renderer.setSize(w, h, true);
+    this.renderer.setPixelRatio(Math.min(1.35,[850,1280,1664][this.quality]/w));this.renderer.setSize(w, h, true);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
 
@@ -249,7 +249,9 @@
     const now = performance.now(), dt = Math.min(0.1, (now - this.lastT) / 1000);
     this.lastT = now;
     this.frames++;
-    if (now - this.fpsT >= 1000) { this.fps = Math.round(this.frames * 1000 / (now - this.fpsT)); this.frames = 0; this.fpsT = now; }
+    if (now - this.fpsT >= 1000) { this.fps = Math.round(this.frames * 1000 / (now - this.fpsT)); this.frames = 0; this.fpsT = now;
+      if(this.auto){let dir=this.fps<27?-1:this.fps>49?1:0;this.streak=dir*this.streak>0?this.streak+dir:dir
+      if(this.streak<=-2||this.streak>=6){this.quality=Math.min(2,Math.max(0,this.quality+dir));this.streak=0;this.size.w=0}} }
     const { map } = d;
     this.setMap(map);
     this.setZone(map, d.state && d.state.zone);
@@ -259,13 +261,14 @@
     if (d.turn) this.yaw += d.turn * 2.4 * dt;
 
     // 캐릭터
+    if(this.mapGroup.userData.roof)this.mapGroup.userData.roof.visible=!!fps
     const seen = new Set();
     for (const p of d.players) {
       seen.add(p.id);
       let c = this.chars.get(p.id);
-      const lookKey = JSON.stringify(d.looks[p.id] || {});
-      if (c && c.lookKey !== lookKey) { this.scene.remove(c.g); c = null; }
-      if (!c) { c = makeChar(d.looks[p.id]); c.lookKey = lookKey; this.chars.set(p.id, c); this.scene.add(c.g); }
+      const lookKey = p.t+":"+d.numbers[p.id]+":"+JSON.stringify(d.looks[p.id] || {});
+      if (c && c.lookKey !== lookKey) { this.scene.remove(c.g);c.athlete.dispose();c.tag.material.map?.dispose();c.tag.material.dispose();c.ring.material.dispose();c.ring.geometry.dispose();c.parts.forEach(m=>m.material.dispose()); c = null; }
+      if (!c) { c = makeChar(d.looks[p.id],p.t,d.numbers[p.id]||0); c.lookKey = lookKey; this.chars.set(p.id, c); this.scene.add(c.g); }
       const ty = p.ty || (d.types && d.types[p.id]) || 'normal';
       const A = window.Abilities ? Abilities.get(ty) : { radius: 14 };
       const k = A.radius / 14 * 0.9;
@@ -274,9 +277,8 @@
       // 걷는 모습: 움직인 거리만큼 팔다리를 흔듦
       const moved = c.px === null ? 0 : Math.hypot(p.x - c.px, p.y - c.py);
       c.px = p.x; c.py = p.y;
-      c.walk = moved > 0.3 ? c.walk + moved * 0.12 : c.walk * 0.8;
-      const sw = moved > 0.3 ? Math.sin(c.walk) * 0.7 : 0;
-      c.legL.rotation.x = sw; c.legR.rotation.x = -sw; c.armL.rotation.x = -sw; c.armR.rotation.x = sw;
+      const near=!!fps&&Math.hypot(mine.x-p.x,mine.y-p.y)<(this.quality===0?300:540)
+      if(c.g.visible)c.athlete.update(moved,dt,near,p.a)
       c.jy += ((p.j ? 34 : 0) - c.jy) * 0.35;
       c.g.position.set(p.x, 0, p.y);
       c.body.position.y = c.jy;
@@ -302,10 +304,11 @@
         c.tag.material.map = tex; c.tag.material.needsUpdate = true;
       }
       c.tag.visible = !(hidden && enemyView);
-      c.tag.scale.set(80 / k, 50 / k, 1);
-      c.tag.position.set(0, (below ? 104 : 92) + c.jy / k, 0);
+      const ts=fps?Math.min(1,Math.max(.37,Math.hypot(mine.x-p.x,mine.y-p.y)/240)):1
+      c.tag.scale.set(78*ts/k,49*ts/k,1);
+      c.tag.position.set(0, (below ? 94 : 84) + c.jy / k, 0);
     }
-    for (const [id, c] of this.chars) if (!seen.has(id)) { this.scene.remove(c.g); this.chars.delete(id); }
+    for (const [id, c] of this.chars) if (!seen.has(id)) { this.scene.remove(c.g);c.athlete.dispose();c.tag.material.map?.dispose();c.tag.material.dispose();c.ring.material.dispose();c.ring.geometry.dispose();c.parts.forEach(m=>m.material.dispose()); this.chars.delete(id); }
 
     // 카메라
     const cam = this.camera;
@@ -314,7 +317,7 @@
       const f = this.forward();
       const jy = this.chars.get(d.meId) ? this.chars.get(d.meId).jy : 0;
       cam.position.set(mine.x, EYE + jy, mine.y);
-      cam.lookAt(mine.x + f.x * 100, EYE + jy - 12, mine.y + f.y * 100);
+      cam.rotation.set(this.pitch,-this.yaw,0,'YXZ');
       this.camPos = null;
     } else {
       if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }

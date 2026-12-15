@@ -107,7 +107,7 @@
   }
 
   // 연결이 끊겼다 다시 붙으면 자동으로 재입장
-  socket.on('connect', () => { if (joined) join(joined.code, joined.name); });
+  socket.on('connect', () => { lastSent='';if (joined) join(joined.code, joined.name); });
   socket.on('kicked', () => {
     joined = null;
     sessionStorage.removeItem('tactics:me');
@@ -302,7 +302,7 @@
     let text = '';
     if (mine && mine.a && room.phase === 'play') {
       const jump = mine.jc > 0 ? `점프 ${mine.jc.toFixed(1)}초 뒤` : '점프 준비됨 ✅';
-      const stam = mine.tr ? '😮‍💨 지쳤어요! 잠깐 걸으며 쉬세요' : `체력 ${mine.st}%`;
+      const stam = mine.tr ? `지침 · 체력 ${mine.st}% (30% 회복 후 달리기)` : `체력 ${mine.st}%`;
       text = `${stam} · ${jump}`;
       if (mine.kc >= 0) {
         const S = Abilities.skillOf(mine.ty);
@@ -490,7 +490,7 @@
 
   // ---------- 배경음악 ----------
   function setMusicBtn() { $('musicBtn').textContent = Music.isOn() ? '🔊 음악' : '🔇 음악'; $('musicBtn').classList.toggle('on', Music.isOn()); }
-  Music.init('student', false);
+  Music.init('student', true);
   setMusicBtn();
   $('musicBtn').onclick = () => { Music.toggle(); setMusicBtn(); if (room) Music.update(room.phase, state ? state.timeLeft : null); };
   setInterval(() => { if (room) Music.update(room.phase, state ? state.timeLeft : null); }, 250);
@@ -526,7 +526,7 @@
 
     const { dpr, w, h } = view;
     const fit = Math.min(w / map.W, h / map.H);
-    const follow = mine && mine.a && room.phase !== 'ended';
+    Footsteps.update(map.id,room.phase,mine);const follow = mine && mine.a && room.phase !== 'ended';
     let zoom, cx, cy;
     if (follow) {
       zoom = Math.max(fit, Math.max(w, h) / VIEW);
@@ -582,22 +582,24 @@
 
   // ---------- 3D 화면 (시험판): 2D / 3D(비스듬히) / 1인칭 ----------
   const VIEW_NAMES = { '2d': '🗺️ 2D', tilt: '🧊 3D', fps: '👀 1인칭' };
-  let viewMode = localStorage.getItem('tactics:view') || '2d', v3 = null, v3Loading = false, fpsSync = true;
+  let viewMode = localStorage.getItem('tactics:view') || 'fps', v3 = null, v3Loading = false, fpsSync = true;
   if (!VIEW_NAMES[viewMode]) viewMode = '2d';
   function setViewBtn() { $('viewBtn').textContent = VIEW_NAMES[viewMode]; $('viewBtn').classList.toggle('on', viewMode !== '2d'); }
   function setView(mode, quiet) {
     if (mode !== '2d' && !View3D.supported()) { flash('이 기기에서는 3D 화면을 쓸 수 없어요. 2D로 할게요.'); mode = '2d'; }
     viewMode = mode; localStorage.setItem('tactics:view', mode); setViewBtn();
     if (mode === 'fps') fpsSync = true;
-    if (mode !== '2d' && !v3 && !v3Loading) {
+    if (mode !== '2d' && !v3 && !v3Loading) { $('viewBtn').textContent='3D 준비 중…';
       v3Loading = true;
-      View3D.create($('stage')).then((v) => { v3 = v; v3Loading = false; v3.show(false); })
+      View3D.create($('stage')).then((v) => { v3 = v; v3Loading = false;setViewBtn(); v3.show(false); })
         .catch(() => { v3Loading = false; flash('3D 화면을 불러오지 못했어요. 2D로 할게요.'); viewMode = '2d'; setViewBtn(); });
     }
     if (quiet) return;
     if (mode === 'fps') flash('👀 1인칭: 화면을 클릭하면 마우스로 둘러봐요 · 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬');
     else flash(mode === 'tilt' ? '🧊 3D 화면' : '🗺️ 2D 화면');
   }
+  $('qualityBtn').onclick=()=>{if(!v3)return flash('3D 화면을 먼저 켜 주세요.');if(v3.auto){v3.auto=false;v3.quality=0}else if(v3.quality===2)v3.auto=true;else v3.quality++
+    v3.size.w=0;$('qualityBtn').textContent='화질 '+(v3.auto?'자동':['절전','기본','선명'][v3.quality]);$('qualityBtn').blur()}
   $('viewBtn').onclick = () => { setView(viewMode === '2d' ? 'tilt' : viewMode === 'tilt' ? 'fps' : '2d'); $('viewBtn').blur(); };
   setViewBtn();
   if (viewMode !== '2d') setView(viewMode, true);
@@ -629,7 +631,7 @@
   });
   document.addEventListener('mousemove', (e) => {
     if (!v3) return;
-    if (mouseLocked()) { v3.yaw += e.movementX * 0.0035; return; }
+    if (mouseLocked()) { v3.pitch=Math.max(-1.1,Math.min(1.1,v3.pitch-e.movementY*.0028));v3.yaw += e.movementX * 0.0035; return; }
     if (mouseDrag && (e.buttons & 1)) {
       const dx = e.clientX - mouseDrag.x;
       v3.yaw += dx * 0.006; mouseDrag.moved += Math.abs(dx); mouseDrag.x = e.clientX;
@@ -664,7 +666,7 @@
     if (playing) trackExits(players);
     const shown = playing ? players.filter(p => p.a) : players;
     v3.place(cv, w, h);
-    v3.render({ map, players: shown, meId: me.id, myTeam: me.team, looks, types, cards, heads: playing ? headCards() : null,
+    v3.render({ numbers:Object.fromEntries(room.players.map((p,i)=>[p.id,i])),map, players: shown, meId: me.id, myTeam: me.team, looks, types, cards, heads: playing ? headCards() : null,
       state: playing ? state : null, mode: viewMode, follow, turn: fpsActive() ? turnDir() : 0 });
     updateBench(playing);
     showJump(mine);
@@ -691,7 +693,7 @@
         ctx.fillRect(bx, by, bw * Math.max(0, Math.min(100, mine.st)) / 100, 10);
       }
       if (viewMode === 'fps' && mine.a) { // 1인칭 마우스 안내
-        const tip = mouseLocked() ? '🖱️ 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬 · Esc 마우스 풀기' : '🖱️ 화면을 클릭하면 마우스로 둘러봐요 · 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬';
+        const tip = mine.tr ? '지침 · 체력 '+mine.st+'% · 30%까지 걷기' : mouseLocked() ? '🖱️ 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬 · Esc 마우스 풀기' : '🖱️ 화면을 클릭하면 마우스로 둘러봐요 · 왼쪽 클릭 잡기 · 오른쪽 클릭 스킬';
         ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const tw = ctx.measureText(tip).width + 20;
         ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.roundRect(w / 2 - tw / 2, h - 58, tw, 24, 10); ctx.fill();
@@ -706,7 +708,7 @@
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(8, h - 24, 118, 18);
     ctx.fillStyle = v3.fps >= 40 ? '#a5d6a7' : v3.fps >= 25 ? '#ffe082' : '#ff8a80';
-    ctx.fillText(VIEW_NAMES[viewMode] + ' 시험판 · ' + v3.fps + 'fps', 13, h - 11);
+    ctx.fillText(VIEW_NAMES[viewMode] + ' · ' + v3.fps + 'fps', 13, h - 11);
     drawWarnings(mine, w, h, dpr);
   }
 
@@ -864,7 +866,7 @@
   // 키를 누르거나 뗄 때 바로 보내고, 조이스틱용으로 0.05초마다도 확인
   let lastSent = '';
   function sendInput() {
-    if (!joined) return;
+    if (!joined || !socket.connected) return;
     const v = inputVec();
     const key = v.x.toFixed(2) + ',' + v.y.toFixed(2) + ',' + v.run;
     if (key !== lastSent) { socket.emit('student:input', v); lastSent = key; }

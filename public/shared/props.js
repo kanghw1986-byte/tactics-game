@@ -384,7 +384,7 @@
     for (const o of obstacles) {
       const fn = DRAW[o.kind || (o.kind = kindOf(o))];
       ctx.save();
-      try { fn(ctx, o, map); } finally { ctx.restore(); }
+      try { if(fn)fn(ctx,o,map);else if(o.shape==="circle")dot(ctx,o.x,o.y,o.r,o.color);else box(ctx,o.x,o.y,o.w,o.h,3,o.color,"#51493c",1.5); } finally { ctx.restore(); }
     }
   }
 
@@ -413,3 +413,4 @@
 
   window.Props = { drawAll, drawDeco, kindOf };
 })();
+
