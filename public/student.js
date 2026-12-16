@@ -29,10 +29,33 @@
     const c=pv.getContext('2d');c.clearRect(0,0,200,250)
     Render.drawCharacter(c,100,165,look,{team:kitTeam,scale:3.6,fx:0,fy:.3})
   }
-  View3D.fitting($('model')).then(api=>{
-    fitting=api;drawPreview();$('model').classList.add('ready91');pv.hidden=true;$('model').hidden=false;$('closet').hidden=false;$('actions92').hidden=false
-    $('modelStatus').textContent='드래그해서 회전 · 팀 버튼은 미리보기용'
-  }).catch(e=>{console.warn(e);fitting=null;flatPreview=true;$('model').hidden=true;pv.hidden=false;drawPreview();$('modelStatus').textContent='3D를 불러오지 못해 2D로 표시합니다.'})
+  let previewGeneration=0
+  async function initPreview(software=false){
+    const id=++previewGeneration
+    const old=$('model'),canvas=old.cloneNode(false)
+    old.replaceWith(canvas);canvas.hidden=false
+    const status=$('modelStatus')
+    status.textContent='선수 준비 중…'
+    fitting=null
+    try{
+      const api=await View3D.fitting(canvas,software)
+      if(id!==previewGeneration)return
+      fitting=api;flatPreview=false;drawPreview();canvas.classList.add('ready91');pv.hidden=true
+      $('closet').hidden=false;$('actions92').hidden=false
+      $('zoomLook').textContent='확대'
+      status.textContent=api.software?'가벼운 3D · 드래그해서 회전':'드래그해서 회전 · 팀 버튼은 미리보기용'
+      if(!api.software)canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();if(id===previewGeneration)initPreview(true)},{once:true})
+    }catch(e){
+      if(id!==previewGeneration)return
+      console.warn(e)
+      if(!software)return initPreview(true)
+      fitting=null;flatPreview=true;canvas.hidden=true;pv.hidden=false
+      $('closet').hidden=true;$('actions92').hidden=true;drawPreview()
+      status.textContent='선수 파일을 불러오지 못했어요. '
+      const retry=document.createElement('button');retry.textContent='다시 불러오기';retry.onclick=()=>location.reload();status.append(retry)
+    }
+  }
+  initPreview(new URLSearchParams(location.search).get('preview')==='lite')
   $('jog92').onclick=()=>fitting?.animate(1)
   $('hop92').onclick=()=>fitting?.animate(2)
   $('spin').onclick=()=>fitting.turn()
@@ -80,7 +103,7 @@
 
 
   function changed() {
-    if(!editing)localStorage.setItem('tactics:look', JSON.stringify(look));
+    if(!editing)try{localStorage.setItem('tactics:look', JSON.stringify(look))}catch{}
     drawPreview();
   }
   $('rand').onclick = () => { look = Looks.random(); buildParts(); changed(); };

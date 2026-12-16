@@ -1,4 +1,4 @@
-import * as T from '/vendor/three.module.js'
+import * as T from '/vendor/three.core.js'
 const group=(parent,x=0,y=0,z=0)=>{let g=new T.Bone;parent.add(g);g.position.set(x,y,z);return g}
 const oval=new T.SphereGeometry(1,18,12),tiny=new T.SphereGeometry(1,10,7),mid=new T.SphereGeometry(1,14,10)
 const palette=Object.fromEntries(Looks.PARTS.map(p=>[p.key,p.colors]))

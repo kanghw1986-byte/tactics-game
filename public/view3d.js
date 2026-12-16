@@ -16,11 +16,11 @@
   // 3D 도구(Three.js)는 3D를 켤 때만 내려받음 (2D만 쓰면 느려지지 않게)
   function load() {
     if (THREE) return Promise.resolve(THREE);
-    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=1000')]).then(([m,model])=>{Kid=model;return THREE=m});
+    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=1001')]).then(([m,model])=>{Kid=model;return THREE=m}).catch(err=>{loading=null;throw err});
     return loading;
   }
   async function create(stage) {
-    const [,world]=await Promise.all([load(),import('/campus.js?v=1000')])
+    const [,world]=await Promise.all([load(),import('/campus.js?v=1001')])
     Campus=world;return new View(stage)
   }
 
@@ -363,7 +363,93 @@
     if(!c)return
     c.g.removeFromParent();c.athlete.dispose();c.tag.material.map?.dispose();c.tag.material.dispose();c.ring.material.dispose();c.ring.geometry.dispose();c.parts.forEach(m=>m.material.dispose())
   }
-  async function fitting(canvas){
+  // The fitting room can project the same skinned A model without a WebGL context.
+  function cpuFitting(canvas,T,kid){
+    const W=480,H=552,ctx=canvas.getContext('2d')
+    canvas.width=W;canvas.height=H
+    const image=ctx.createImageData(W,H),pixels=image.data,depth=new Float32Array(W*H)
+    const textures=new WeakMap(),p=new T.Vector3(),n=new T.Vector3(),m=new T.Matrix4()
+    const srgb=new Uint8ClampedArray(2049)
+    for(let i=0;i<srgb.length;i++)srgb[i]=255*Math.pow(i/2048,1/2.2)
+    let actor,key,angle=-.24,close=false,drag=null,frame=0,paintFrame=0
+    function draw(mesh){
+      const g=mesh.geometry,a=g.attributes,idx=g.index.array,v=new Float32Array(a.position.count*6)
+      const source=mesh.material.map?.image
+      if(source&&!textures.has(source))textures.set(source,source.getContext('2d').getImageData(0,0,source.width,source.height).data)
+      const tex=textures.get(source),scale=close?11.7:6.8
+      const transforms=mesh.isSkinnedMesh?mesh.skeleton.bones.map((bone,i)=>new T.Matrix4().multiplyMatrices(bone.matrixWorld,mesh.skeleton.boneInverses[i]).multiply(mesh.bindMatrix)):null
+      for(let i=0,k=0;i<a.position.count;i++,k+=6){
+        m.copy(transforms?transforms[a.skinIndex.getX(i)]:mesh.matrixWorld)
+        p.fromBufferAttribute(a.position,i).applyMatrix4(m)
+        n.fromBufferAttribute(a.normal,i).transformDirection(m)
+        v[k]=W/2+p.x*scale;v[k+1]=H/2+((close?46:32)-p.y)*scale;v[k+2]=p.z
+        const light=2048*(.59+.55*Math.max(0,.4*n.x+.64*n.y+.65*n.z)+.13*Math.max(0,-n.x))
+        if(tex){v[k+3]=a.uv.getX(i);v[k+4]=a.uv.getY(i);v[k+5]=Math.sqrt(light/2048)}
+        else for(let j=0;j<3;j++)v[k+3+j]=srgb[Math.min(2048,Math.round(light*a.color.array[i*3+j]))]
+      }
+      for(let i=0;i<idx.length;i+=3){
+        const A=6*idx[i],B=6*idx[i+1],C=6*idx[i+2]
+        const x=v[A],y=v[A+1],bx=v[B]-x,by=v[B+1]-y,cx=v[C]-x,cy=v[C+1]-y,det=bx*cy-by*cx
+        if(det>=-.00001)continue
+        const l=Math.max(0,Math.ceil(x+Math.min(0,bx,cx))),r=Math.min(W-1,Math.floor(x+Math.max(0,bx,cx)))
+        const top=Math.max(0,Math.ceil(y+Math.min(0,by,cy))),bottom=Math.min(H-1,Math.floor(y+Math.max(0,by,cy)))
+        for(let Y=top;Y<=bottom;Y++)for(let X=l;X<=r;X++){
+          const b=((X-x)*cy-(Y-y)*cx)/det,c=((Y-y)*bx-(X-x)*by)/det,a0=1-b-c
+          if(a0<0||b<0||c<0)continue
+          const k=Y*W+X,z=a0*v[A+2]+b*v[B+2]+c*v[C+2]
+          if(depth[k]>=z)continue
+          depth[k]=z
+          const rr=a0*v[A+3]+b*v[B+3]+c*v[C+3],gg=a0*v[A+4]+b*v[B+4]+c*v[C+4],bb=a0*v[A+5]+b*v[B+5]+c*v[C+5]
+          if(tex){
+            const u=Math.min(source.width-1,Math.max(0,Math.floor(rr*source.width))),w=Math.min(source.height-1,Math.max(0,Math.floor((1-gg)*source.height))),j=4*(u+w*source.width)
+            pixels[4*k]=tex[j]*bb;pixels[4*k+1]=tex[j+1]*bb;pixels[4*k+2]=tex[j+2]*bb
+          }else{pixels[4*k]=rr;pixels[4*k+1]=gg;pixels[4*k+2]=bb}
+          pixels[4*k+3]=255
+        }
+      }
+    }
+    function paint(){
+      if(!actor)return
+      actor.model.rotation.y=angle;actor.model.updateMatrixWorld(true)
+      pixels.fill(0);depth.fill(-Infinity)
+      actor.model.traverse(o=>{if(o.isMesh)draw(o)})
+      ctx.putImageData(image,0,0)
+    }
+    canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.clientX}
+    canvas.onlostpointercapture=()=>drag=null
+    canvas.onpointermove=e=>{if(drag===null)return;angle+=(e.clientX-drag)*.018;drag=e.clientX
+      if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;paint()})}
+    return {software:true,show(look,team,num){
+      const id=JSON.stringify([look,team,num])
+      if(key!==id){const next=kid.runner(num,team,look);actor?.dispose();actor=next;key=id}
+      paint()
+    },turn(){angle+=Math.PI;paint()},zoom(){close=!close;paint();return close},
+    animate(action){
+      cancelAnimationFrame(frame)
+      const start=performance.now();let last=start
+      function move(now){
+        const dt=(now-last)/1000,t=(now-start)/1000
+        if(t>=3||!canvas.offsetWidth){actor.model.position.y=0;actor.update(0,.2,true,true);paint();return}
+        if(dt>.06){
+          last=now;const u=Math.min(1,(t%1.35)/.58),hop=action===2?4*u*(1-u):0
+          actor.model.position.y=hop*7;actor.update(action===1?Math.min(15,dt*165):0,dt,true,true,hop*32);paint()
+        }
+        frame=requestAnimationFrame(move)
+      }
+      frame=requestAnimationFrame(move)
+    }}
+  }
+
+  async function fitting(canvas,software=false){
+    if(!software){
+      try{
+        if(canvas.getContext('webgl2',{alpha:true,antialias:true}))return await hardwareFitting(canvas)
+      }catch(err){console.warn('WebGL preview',err);if(canvas.getContext('webgl2'))throw err}
+    }
+    const [core,kid]=await Promise.all([import('/vendor/three.core.js'),import('/school-kid.js?v=1001')])
+    return cpuFitting(canvas,core,kid)
+  }
+  async function hardwareFitting(canvas){
     await load();shapes()
     const T=THREE,renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true})
     renderer.setSize(480,552,false)
