@@ -1,0 +1,31 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>택틱스 · 꾸미기 도감</title>
+<style>body{margin:18px auto;padding:0 14px;max-width:1080px;font:14px system-ui;color:#edf5fa;background:#0e1b2c}h1{font-size:21px;margin-bottom:12px}nav{display:flex;flex-wrap:wrap;gap:6px}button{font:inherit;font-weight:bold;border:0;padding:8px 11px;border-radius:9px;background:#263e59;color:inherit;cursor:pointer}button[aria-pressed=true]{color:#103032;background:#82e7d5}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(136px,44%),1fr));gap:10px}figure{margin:0;overflow:hidden;text-align:center;background:#1c3047;border-radius:12px}canvas{width:100%;display:block;background:radial-gradient(#fff6dc,#f9d2a8)}figcaption{padding:6px;font-weight:bold}p{color:#b6cadd}</style>
+<h1>선수 꾸미기 도감</h1><nav></nav><p id="status">모델 준비 중…</p><main></main>
+<script src="/shared/looks.js?v=921"></script><script src="/shared/render.js?v=921"></script><script src="/view3d.js?v=921"></script><script>
+const surface=document.createElement('canvas'),board=document.querySelector('main'),statusEl=document.getElementById('status')
+View3D.fitting(surface).then(api=>{
+ let chosen='hair',back=false,zoom=false
+ function paint(){
+  const part=Looks.PARTS.find(p=>p.key===chosen)
+  const close=['hair','hat','mood','face','eye','cheek','hairColor','skin'].includes(chosen)
+  if(close!==zoom){api.zoom();zoom=close}
+  board.replaceChildren()
+  for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.key===chosen||b.dataset.key==='turn'&&back))
+  statusEl.textContent=part.label+' · '+part.names.length+'가지'
+  part.names.forEach((label,i)=>{
+   api.show(Looks.clean({gender:0,top:3,acc:chosen==='accent'?4:0,[chosen]:i}),0,0)
+   const tile=document.createElement('canvas'),fig=document.createElement('figure'),caption=document.createElement('figcaption')
+   tile.width=288;tile.height=331;const ctx=tile.getContext('2d')
+   if(chosen==='shoes')ctx.drawImage(surface,112,290,256,262,0,15,288,294)
+   else ctx.drawImage(surface,0,0,288,331)
+   caption.textContent=label;fig.append(tile,caption);board.append(fig)
+  })
+ }
+ for(const key of ['hair','hat','face','mood','cheek','top','acc','pants','shoes','turn']){
+  const b=document.createElement('button');b.dataset.key=key;b.textContent=key==='turn'?'앞뒤 전환':Looks.PARTS.find(p=>p.key===key).label
+  b.onclick=()=>{if(key==='turn'){api.turn();back=!back}else chosen=key;paint()};document.querySelector('nav').append(b)
+ }
+ paint()
+}).catch(e=>statusEl.textContent='3D 도감을 열 수 없어요. '+e.message)
+</script></html>
+

@@ -7,7 +7,7 @@
   const EYE = 52;           // 1인칭 눈 높이
   const P = {};
   for (const part of window.Looks.PARTS) P[part.key] = part;
-  let Campus, THREE = null, loading = null;
+  let Campus, Kid, THREE = null, loading = null;
 
   function supported() {
     try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); }
@@ -16,10 +16,13 @@
   // 3D 도구(Three.js)는 3D를 켤 때만 내려받음 (2D만 쓰면 느려지지 않게)
   function load() {
     if (THREE) return Promise.resolve(THREE);
-    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/campus.js')]).then(([m,world])=>{Campus=world;return THREE=m});
+    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=921')]).then(([m,model])=>{Kid=model;return THREE=m});
     return loading;
   }
-  function create(stage) { return load().then(() => new View(stage)); }
+  async function create(stage) {
+    const [,world]=await Promise.all([load(),import('/campus.js?v=921')])
+    Campus=world;return new View(stage)
+  }
 
   // ---------- 재료(색) 모음: 같은 색은 한 번만 만듦 ----------
   const mats = {};
@@ -65,94 +68,10 @@
   // ---------- 선수와 착용 소품 ----------
   function makeChar(look,team,index) {
     look = look || {};
-    const skin = P.skin.colors[look.skin || 0], hc = P.hairColor.colors[look.hairColor || 0], oc = P.outfit.colors[look.outfit || 0];
-    const g = new THREE.Group(), body = new THREE.Group();
-    g.add(body);
-    const add = (geo, color, sx, sy, sz, x, y, z) => { const m = mesh(geo, color, sx, sy, sz, x, y, z, true); body.add(m); return m; };
-    const athlete=Campus.runner(index,team,look)
-    const base=new THREE.Group();base.scale.setScalar(44);base.add(athlete.model);body.add(base)
-    const hat=look.hat||0,acc=look.acc||0
-    const parts=[]
-    function wear(bone,geo,color,w,h,d,x,y,z){
-      const m=add(geo,color,w,h,d,x,y,z);parts.push(m)
-      athlete.attach(bone,m)
-      return m
-    }
-    const head=(...args)=>wear('Head',...args),back=(...args)=>wear('spine_03',...args)
-    // Coordinates relative to eye level in the model's reference pose.
-    const color=HAT_COLOR[hat], sides=[-1,1], navy='#17243b'
-    if(hat===8){
-      head(CYL,'#f2a824',.115,.046,.126,0,.145,-.024)
-      for(const i of [-1,0,1])head(CONE,'#ffcd38',.039,.079,.033,i*.067,.193,i? .065:.09)
-      head(BALL,'#f13651',.018,.021,.012,0,.148,.101)
-    }
-    if(hat===9)for(const i of sides){
-      head(BALL,'#98502e',.057,.058,.032,i*.104,.146,-.02)
-      head(BALL,'#ffba89',.034,.036,.012,i*.104,.147,.006)
-    }
-    if(hat===10)head(COLLAR,'#ffdc55',.092,.024,.101,0,.245,-.022)
-    if(hat===11){
-      head(CYL,'#318638',.008,.085,.008,0,.198,-.018)
-      for(const i of sides)head(BALL,'#65cf45',.052,.022,.034,i*.042,.237,-.02)
-    }
-    if(acc===7){
-      for(const i of sides)back(BALL,'#cd2447',.036,.027,.018,i*.036,-.219,.119)
-      back(BALL,'#761539',.016,.018,.022,0,-.219,.126)
-    }
-    if(acc===8){
-      back(BOX,navy,.041,.18,.014,0,-.304,.12)
-      back(BALL,'#f7ab23',.027,.024,.019,0,-.216,.12)
-    }
-    if(acc===9){
-      for(const i of sides)back(CYL,'#ffd041',.004,.105,.005,i*.031,-.239,.118)
-      back(BALL,'#ffcc26',.039,.038,.012,0,-.298,.125)
-      back(BOX,'#fffbea',.012,.052,.006,0,-.298,.137)
-      back(BOX,'#fffbea',.052,.012,.006,0,-.298,.137)
-    }
-    if(acc===10)for(const i of sides){
-      head(BALL,'#ffffff',.021,.021,.018,i*.117,-.028,.001)
-      head(CYL,'#ffffff',.009,.046,.009,i*.127,-.049,.005)
-    }
-    if(hat===6||hat===7)for(const side of sides){
-      const cat=hat===6
-      head(cat?CONE:BALL,cat?hc:color,.046,cat?.114:.099,.038,side*.078,cat?.179:.215,-.024)
-      head(cat?CONE:BALL,'#ffabb9',.026,cat?.071:.073,.013,side*.078,cat?.176:.222,.004)
-    }
-    if(hat===3)head(CYL,color,.15,.034,.177,0,.055,-.024)
-    if(hat===4){
-      head(ARC,navy,.151,.168,.29,0,.012,-.028)
-      for(const side of sides){
-        head(BALL,navy,.042,.066,.061,side*.137,-.006,-.023)
-        head(BALL,oc,.018,.049,.045,side*.17,-.006,-.023)
-      }
-    }
-    if([1,2,5].includes(hat)){
-      head(DOME,color,.145,hat===2?.149:.125,.172,0,.054,-.024)
-      head(CYL,hat===5?'#a44f2f':color,.147,.024,.174,0,.049,-.024)
-      if(hat===1){
-        head(BALL,color,.122,.009,.092,0,.044,.14)
-        head(BALL,color,.015,.01,.015,0,.178,-.024)
-      }
-      if(hat===2)head(CYL,'#414597',.152,.038,.179,0,.052,-.024)
-      if(hat===5)head(CYL,color,.226,.012,.243,0,.039,-.024)
-    }
-    if(acc===1||acc===2){
-      for(const side of sides){
-        head(acc===1?RIM:BALL,navy,.036,.027,acc===1?.032:.009,side*.042,.001,.106)
-        head(BOX,navy,.006,.007,.132,side*.084,.004,.042)
-      }
-      head(BOX,navy,.022,.006,.007,0,.005,.106)
-    }
-    if(look.top===2){
-      const fabric=team===0?'#105ae1':'#dc3025'
-      back(BALL,fabric,.163,.124,.093,0,-.246,-.143)
-      back(COLLAR,fabric,.112,.118,.114,0,-.18,-.041)
-      for(const side of sides)back(CYL,oc,.005,.143,.005,side*.044,-.25,.11)
-    }
-    if(acc===3)back(BOX,'#bc3d39',.36,.505,.014,0,-.459,-.198)
-    if(acc===4)back(BALL,'#986340',.159,.208,.105,0,-.406,-.175)
-    if(acc===5)back(COLLAR,'#d53e31',.107,.127,.102,0,-.155,-.033)
-    if(acc===6)for(const side of sides)back(BALL,'#fffdf9',.156,.116,.04,side*.188,-.315,-.192)
+    const g=new THREE.Group(),body=new THREE.Group(),parts=[]
+    g.add(body)
+    const athlete=Kid.runner(index,team,look)
+    body.add(athlete.model)
     // 발밑 팀 고리
     const ring = new THREE.Mesh(new THREE.RingGeometry(14, 17, 24), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 1.5;
@@ -362,15 +281,15 @@
       const A = window.Abilities ? Abilities.get(ty) : { radius: 14 };
       const k = A.radius / 14 * 0.9;
       c.g.visible = !(fps && p.id === d.meId);
-      c.g.scale.setScalar(k);
+      c.g.scale.setScalar(k*(d.actorScale||1));
       // 걷는 모습: 움직인 거리만큼 팔다리를 흔듦
       const moved = c.px === null ? 0 : Math.hypot(p.x - c.px, p.y - c.py);
       c.px = p.x; c.py = p.y;
-      const near=!!fps&&Math.hypot(mine.x-p.x,mine.y-p.y)<(this.quality===0?300:540)
-      if(c.g.visible)c.athlete.update(moved,dt,near,p.a)
-      c.jy += ((p.j ? 34 : 0) - c.jy) * 0.35;
+      const near=!!d.labels||!!fps&&Math.hypot(mine.x-p.x,mine.y-p.y)<(this.quality===0?300:540)
+      if(c.g.visible)c.athlete.update(moved,dt,near,p.a,p.lift||0)
+      c.jy = p.lift ?? 0;
       c.g.position.set(p.x, 0, p.y);
-      c.body.position.y = c.jy;
+      c.body.position.y = Math.max(0,c.jy)/k;
       if(p.fx||p.fy){
         const angle=Math.atan2(p.fx,p.fy),delta=angle-c.body.rotation.y
         c.body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(c.faced?Math.min(1,dt*16):1);c.faced=true
@@ -395,7 +314,7 @@
         tex.colorSpace = THREE.SRGBColorSpace;
         c.tag.material.map = tex; c.tag.material.needsUpdate = true;
       }
-      c.tag.visible = !d.air && !(hidden && enemyView);
+      c.tag.visible = (!d.air||d.labels) && !(hidden && enemyView);
       const ts=fps?Math.min(1,Math.max(.37,Math.hypot(mine.x-p.x,mine.y-p.y)/240)):1
       c.tag.scale.set(78*ts/k,49*ts/k,1);
       c.tag.position.set(0, (below ? 94 : 84) + c.jy / k, 0);
@@ -456,14 +375,50 @@
     function paint(){
       if(!c)return
       c.body.rotation.y=angle
-      cam.position.set(0,close?51:32,close?64:124)
+      cam.position.set(0,close?48:33,close?68:134)
       renderer.render(scene,cam)
     }
     canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.clientX}
     canvas.onpointermove=e=>{if(drag===null)return;angle+=(e.clientX-drag)*.018;drag=e.clientX;paint()}
     canvas.onlostpointercapture=()=>drag=null
-    return {turn(){angle+=Math.PI;paint()},zoom(){close=!close;paint();return close},show(look,team,num){
-      let next=JSON.stringify([look,team,num]);if(key===next)return
+
+    // Reuse the fitting renderer for the optional top-down view, once per appearance.
+    const sprites=new Map()
+    const ortho=new T.OrthographicCamera(-36,36,71,-1,.1,250)
+    ortho.position.z=126
+    Render.sprite92=(look,team,num)=>{
+      const id=JSON.stringify([look,team,num])
+      if(sprites.has(id))return sprites.get(id)
+      if(!c||canvas.offsetWidth||renderer.getContext().isContextLost())return null
+      const temp=makeChar(look,team,num)
+      c.g.visible=false;temp.tag.visible=temp.ring.visible=false
+      temp.athlete.update(0,0,true,true);scene.add(temp.g)
+      const tile=document.createElement('canvas');tile.width=tile.height=112
+      try{
+        renderer.render(scene,ortho)
+        tile.getContext('2d').drawImage(canvas,0,0,112,112)
+      }finally{release(temp);c.g.visible=true}
+      if(sprites.size>=64)sprites.delete(sprites.keys().next().value)
+      sprites.set(id,tile);return tile
+    }
+    let action=0,start=0,frame=0,previous=0
+    function motion(now){
+      if(!canvas.offsetWidth||!c){action=0;return}
+      const dt=Math.min(.05,(now-previous)/1000),t=(now-start)/1000
+      if(dt>=.032){
+        const u=Math.min(1,(t%1.35)/.58),hop=action===2?4*u*(1-u):0
+        c.g.position.y=hop*7
+        c.athlete.update(action===1?dt*165:0,dt,true,true,hop*32)
+        paint();previous=now
+      }
+      if(t<3)frame=requestAnimationFrame(motion)
+      else {action=0;c.g.position.y=0;c.athlete.update(0,.15,true,true);paint()}
+    }
+    return {animate(n){
+      cancelAnimationFrame(frame);action=n;start=previous=performance.now()
+      frame=requestAnimationFrame(motion)
+    },turn(){angle+=Math.PI;paint()},zoom(){close=!close;paint();return close},show(look,team,num){
+      let next=JSON.stringify([look,team,num]);if(key===next){c.g.position.y=0;paint();return}
       release(c);c=makeChar(look,team,num);key=next
       c.tag.visible=c.ring.visible=false;c.athlete.update(0,0,true,true)
       scene.add(c.g);paint()

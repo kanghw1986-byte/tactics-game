@@ -244,7 +244,7 @@
       : '';
 
     updateGallery();
-    const o = $('ovl');
+    const o = $('ovl');o.parentElement.classList.toggle('lineup91',room.phase==='lobby');
     if (room.phase === 'lobby') {
       o.innerHTML = `학생들이 들어오는 중… (${room.players.length}명)<small>모두 들어오면 [카드 나눠주고 시작]을 누르세요.</small>`;
       o.classList.remove('hidden');
@@ -255,6 +255,59 @@
   }
 
   const cv = $('cv'), ctx = cv.getContext('2d');
+  let world=null,unavailable=false,lastOverview=-Infinity
+  function flatMap(e){
+    console.warn('3D 지도 사용 불가',e)
+    world?.show(false);unavailable=true
+  }
+  View3D.create(cv.parentElement).then(v=>{
+    world=v;v.auto=false;v.quality=1
+    v.canvas.addEventListener('webglcontextlost',flatMap)
+  }).catch(flatMap)
+  function overview(map,players,looks,types,cards){
+    const w=cv.clientWidth,h=cv.clientHeight
+    if(!w||!h)return
+    const now=performance.now()
+    if(now-lastOverview<(room.phase==='lobby'||room.paused?100:32))return
+    lastOverview=now
+    ctx.setTransform(cv.width/w,0,0,cv.height/h,0,0);ctx.clearRect(0,0,w,h)
+    if(!world){
+      ctx.fillStyle='#ccdef2';ctx.textAlign='center';ctx.font='bold 16px sans-serif'
+      ctx.fillText('3D 경기장 준비 중…',w/2,h/2);return
+    }
+    world.place(cv,w,h)
+    const live=['play','strategy'].includes(room.phase)
+    if(room.phase==='lobby'){
+      // Arrange both teams in screen-space lanes, independent of map scale.
+      const count=[0,0,0]
+      players=players.map(p=>{
+        const i=count[p.t]++,spec=p.t===2
+        const nx=spec?(i%8-3.5)*.18:(p.t===0?-.71:.29)+i%3*.21
+        const ny=spec?-.84+Math.floor(i/8)*.13:.56-Math.floor(i/3)*.285
+        const offset=world.groundOffset(map,1,nx,ny)
+        return {...p,x:map.W/2+offset.x,y:map.H/2+offset.z}
+      })
+    }
+    const actorScale=room.phase==='lobby'?Math.max(1.4,map.H/850):1.15
+    world.render({map,players,looks,types,numbers:Object.fromEntries(room.players.map((p,i)=>[p.id,i])),
+      air:{x:map.W/2,y:map.H/2,zoom:1},actorScale,mode:'air',myTeam:2,
+      state:live?state:null,objective:live?play9.objective:null})
+    ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 11px sans-serif'
+    for(const p of players){
+      const [x,y]=world.screenPoint(p.x,p.y,78*actorScale+(p.lift||0))
+      const label=p.n+(cards[p.id]?' · '+Rules.cardName(cards[p.id]):'')
+      const width=Math.max(12,Math.min(room.phase==="lobby"?w*.098:102,ctx.measureText(label).width+10))
+      ctx.fillStyle=!p.a?'#303442bc':['#10499bed','#ac2638ed','#394b60ed'][p.t]
+      ctx.beginPath();ctx.roundRect(x-width/2,y-9,width,17,5);ctx.fill()
+      ctx.fillStyle='white';ctx.fillText(label,x,y,width-6)
+    }
+    if(room.phase==='play'){
+      const pos={}
+      for(const p of players)if(p.a){const [x,y]=world.screenPoint(p.x,p.y,40);pos[p.id]={x,y}}
+      Render.drawBursts(ctx,bursts,pos,.75)
+    }
+    ctx.restore()
+  }
   let scale = 1, sizedFor = '';
   window.addEventListener('resize', () => { sizedFor = ''; });
 
@@ -264,9 +317,6 @@
     const map = Maps.buildMap(room.settings.mapId, room.settings.mapSize);
     const key = map.id + map.W;
     if (key !== sizedFor) { scale = Render.fitCanvas(cv, map); sizedFor = key; }
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    Render.drawMap(ctx, map);if(['play','strategy'].includes(room.phase))Goals9.draw(ctx,play9.objective,p=>[p.x,p.y],1);
-    if (state && (room.phase === 'play' || room.phase === 'strategy')) Render.drawArena(ctx, map, state);
     const looks = {}, types = {};
     for (const p of room.players) { looks[p.id] = p.look; types[p.id] = p.type; }
     const charScale = Math.min(4, Math.max(1, 0.75 * (window.devicePixelRatio || 1) / scale));
@@ -280,6 +330,11 @@
       players = Render.lobbyPositions(map, room.players);
     }
     const mapCards = hideCards ? {} : pending && (room.phase === 'lobby' || room.phase === 'ended') ? pending : room.phase === 'lobby' ? {} : cards;
+    Render.jumpHeights(players,room.paused,room.phase)
+    if(!unavailable)try{return overview(map,players,looks,types,mapCards)}catch(e){flatMap(e)}
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    Render.drawMap(ctx, map);if(['play','strategy'].includes(room.phase))Goals9.draw(ctx,play9.objective,p=>[p.x,p.y],1);
+    if (state && (room.phase === 'play' || room.phase === 'strategy')) Render.drawArena(ctx, map, state);
     Render.drawPlayers(ctx, players, { cards: mapCards, cardName: Rules.cardName, looks, types, charScale });
     if (room.phase === 'play') { const pos = {}; for (const p of players) if (p.a) pos[p.id] = p; Render.drawBursts(ctx, bursts, pos, charScale); }
   }

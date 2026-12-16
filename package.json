@@ -1,6 +1,6 @@
 {
   "name": "tactics-game",
-  "version": "0.9.0",
+  "version": "0.9.3",
   "description": "택틱스 게임 - 교실용 실시간 웹게임",
   "main": "server.js",
   "private": true,
@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "bench": "node test/traffic.test.js",
-    "test": "node test/replay9.test.js && node test/round9.test.js && node test/v9.test.js && node test/custom84.test.js && node test/wire.test.js && node test/rules.test.js && node test/block.test.js && node test/abilities.test.js && node test/sim.test.js && node test/features.test.js && node test/campus.test.js && node test/classroom.test.js && node test/broadcast.test.js"
+    "test": "node test/avatar92.test.js && node test/motion91.test.js && node test/replay9.test.js && node test/round9.test.js && node test/v9.test.js && node test/custom84.test.js && node test/wire.test.js && node test/rules.test.js && node test/block.test.js && node test/abilities.test.js && node test/sim.test.js && node test/features.test.js && node test/campus.test.js && node test/maps25.test.js && node test/classroom.test.js && node test/broadcast.test.js"
   },
   "dependencies": {
     "express": "^4.21.2",

@@ -24,6 +24,7 @@
     }
     frozen=null;three=!three;view.show(three);text('mode',three?'2D 지도':'3D 항공');
   };
+  $('mode').onclick()
   let dragPoint=null
   const field=$('field')
   field.addEventListener('pointerdown',e=>{
@@ -177,6 +178,7 @@
     const scale=Math.min(w/map.W,H/map.H)*cam.zoom;
     const offset=(size,span,pos)=>span<=size?(size-span)/2:Math.max(size-span,Math.min(0,size/2-pos*scale));
     const tx=offset(w,map.W*scale,cam.x),ty=offset(H,map.H*scale,cam.y);
+    Render.jumpHeights(players,r.paused,r.phase)
     if(three)try{
       view.place(cv,w,H);view.render({objective:f.goal,map,players,looks,numbers,air:cam,state:live?s:null,mode:'air',myTeam:2});
     }catch{fallback()}
@@ -236,6 +238,19 @@
     if(film.width!==w||film.height!==h){film.width=w;film.height=h}
     const c=film.getContext('2d'),scale=Math.max(w/map.W,h/map.H,Math.min(w,h)/570)
     const x=Math.max(w-map.W*scale,Math.min(0,w/2-item.x*scale)),y=Math.max(h-map.H*scale,Math.min(0,h/2-item.y*scale))
+    if(view&&!failed)try{
+      const roster=f.room.players, actors=prev.players.map(p=>{
+        const b=next.players.find(q=>q.id===p.id)||p
+        return {...p,a:true,x:p.x+(b.x-p.x)*mix,y:p.y+(b.y-p.y)*mix,fx:b.x-p.x,fy:b.y-p.y}
+      })
+      view.place(cv,w,h)
+      view.render({map,players:actors,mode:'air',myTeam:2,labels:true,
+        looks:Object.fromEntries(roster.map(p=>[p.id,p.look])),
+        numbers:Object.fromEntries(roster.map((p,j)=>[p.id,j])),
+        air:{x:item.x,y:item.y,zoom:Math.max(1.65,Math.min(3.5,map.H/640))}})
+      c.setTransform(1,0,0,1,0,0);c.drawImage(view.canvas,0,0,w,h)
+    }catch(e){console.warn(e);fallback()}
+    if(!view||failed){
     c.setTransform(scale,0,0,scale,x,y);c.drawImage(Render.mapThumb(map,1250),0,0,map.W,map.H)
     for(const p of prev.players){
       const b=next.players.find(q=>q.id===p.id)||p
@@ -244,6 +259,7 @@
       Render.drawCharacter(c,px,py,look,{team:p.t,scale:1.35,fx:0,fy:.3})
       c.fillStyle=p.t?'#ad283b':'#1857c2';c.fillRect(px-43,py+23,86,21)
       c.textAlign='center';c.font='bold 15px sans-serif';c.fillStyle='white';c.fillText(p.n,px,py+39,83)
+    }
     }
     c.setTransform(1,0,0,1,0,0);c.fillStyle='#071429dc';c.fillRect(0,0,w,50)
     c.fillStyle='#ffda52';c.font='bold 19px sans-serif';c.textAlign='center'
@@ -262,6 +278,7 @@
     $('notice').hidden=!msg;text('notice',msg);
     document.body.classList.toggle('waiting',!f||feed.offline());
     if(!f||feed.offline()){film.hidden=true;ceremony.sync(null);cv.style.visibility='hidden';return}
+    if(loading){$('notice').hidden=false;text('notice','3D 경기장 준비 중…');return}
     if(highlights(f,t)){ceremony.sync(null);return}
     ceremony.sync(f.room);
     cv.style.visibility='';

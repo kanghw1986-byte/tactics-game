@@ -26,15 +26,9 @@ const SAFE_AFTER_FIGHT = 3000; // 대결 후 살아남은 사람의 보호 시�
 const SPEC = 2;                // 관전·심판 자리
 
 const app = express();
-const modelZip=require('zlib').gzipSync(require('fs').readFileSync(path.join(__dirname,'public/art/runners.json')))
-app.get('/art/runners.json',(req,res,next)=>{
- res.vary('Accept-Encoding')
- if(!req.acceptsEncodings('gzip'))return next()
- res.type('json').set('Content-Encoding','gzip').send(modelZip)
-})
 app.use(express.static(path.join(__dirname, 'public')));
 // 3D 화면용 무료 도구(Three.js) – 3D를 켠 학생만 내려받음
-app.use('/vendor', express.static(path.join(__dirname, 'node_modules', 'three', 'build'), { maxAge: '7d' }));
+app.use('/vendor', express.static(path.dirname(require.resolve('three')), { maxAge: '7d' }));
 app.get('/teacher', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher.html')));
 
 const server = http.createServer(app);
@@ -1030,7 +1024,7 @@ io.on('connection', (socket) => {
       };
       r.players.set(p.id, p);
     }
-    if (look) p.look = Looks.clean(look);
+    if (look && !p.look) p.look = Looks.clean(look);
     if (!p.look) p.look = Looks.random();
     const prev = p.socketId && io.sockets.sockets.get(p.socketId);
     p.socketId = socket.id; p.connected = true;

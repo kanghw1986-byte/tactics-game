@@ -154,6 +154,15 @@
     if (o.me) { ctx.beginPath(); ctx.ellipse(0, 14, 22, 9, 0, 0, Math.PI * 2); ctx.strokeStyle = '#ffeb3b'; ctx.lineWidth = 2.5; ctx.stroke(); }
     if (o.lift) ctx.translate(0, -o.lift);
 
+    const tile=window.Render?.sprite92?.(look,o.team??2,o.num??0)
+    if(tile){
+      if(fx||fy){
+        ctx.fillStyle=o.me?'#ffdf54':team
+        ctx.save();ctx.translate(0,13);ctx.rotate(Math.atan2(fy,fx))
+        ctx.beginPath();ctx.moveTo(24,0);ctx.lineTo(16,-4);ctx.lineTo(16,4);ctx.fill();ctx.restore()
+      }
+      ctx.drawImage(tile,-26,-37,52,52);ctx.restore();return
+    }
     // 뒤쪽 소품
     if (look.acc === 6) { // 날개
       ellipse(ctx, -14, -2, 9, 13, '#ffffff'); ellipse(ctx, 14, -2, 9, 13, '#ffffff');
@@ -219,7 +228,17 @@
       case 5: top(); ctx.beginPath();
         for (let i = -2; i <= 2; i++) { ctx.moveTo(i * 4.5 - 3, -21); ctx.lineTo(i * 4.5, -29 + Math.abs(i) * 2); ctx.lineTo(i * 4.5 + 3, -21); }
         ctx.fillStyle = hc; ctx.fill(); break;
-      case 6: top(); circle(ctx, 0, -24, 3.5, hc); break;
+      case 6: top();ellipse(ctx,10,-20,5,8,hc);circle(ctx,7,-23,2,oc);break;
+      case 7: top();for(const d of [-1,1])rrect(ctx,d*10-2,-17,4,11,1.5,hc);break;
+      case 8: top();for(const d of [-1,1])circle(ctx,d*10,-23,5,hc);break;
+      case 9: top();for(let j=-3;j<=3;j++)circle(ctx,j*3.2,-22+j*j*.6,3.5,hc);break;
+      case 11: top();for(const d of [-1,1]){for(let j=0;j<4;j++)circle(ctx,d*(11+j%2),-13+j*3,2.5,hc);circle(ctx,d*12,-1,1.5,oc)}break;
+      case 12: top();circle(ctx,0,-25,5,hc);rrect(ctx,-4,-23,8,1.5,.6,oc);break;
+      case 10:
+        ctx.beginPath();ctx.moveTo(-11,-12);ctx.bezierCurveTo(-14,-30,13,-32,11,-12)
+        ctx.quadraticCurveTo(7,-14,4,-21);ctx.quadraticCurveTo(-1,-15,-11,-12)
+        ctx.closePath();ctx.fillStyle=hc;ctx.fill();break
+      default: top();break;
     }
 
     // 눈
@@ -306,13 +325,13 @@
       const type = p.ty || (opts.types && opts.types[p.id]) || 'normal';
       const A = window.Abilities ? Abilities.get(type) : { radius: 14 };
       const k = k0 * (A.radius / 14);       // 몸 크기에 맞춰 캐릭터 크기 조절
-      const lift = p.j ? 16 : 0;            // 점프 중이면 공중에 떠 보이게
+      const lift = (p.lift ?? (p.j ? 34 : 0)) * .48;            // 점프 중이면 공중에 떠 보이게
       // 숨기 스킬: 상대 팀 화면에서는 아주 흐릿하고 이름표가 없음 (같은 팀·선생님은 반투명)
       const hidden = p.a && p.e === 'hide';
       const enemyView = opts.myTeam !== undefined && opts.myTeam !== null && opts.myTeam !== 2 && p.t !== opts.myTeam;
       if (hidden && enemyView) {
         ctx.save(); ctx.globalAlpha = 0.13;
-        drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: true, scale: k, lift });
+        drawCharacter(ctx, p.x, p.y, look, { num:opts.numbers?.[p.id],team: p.t, fx: p.fx, fy: p.fy, alive: true, scale: k, lift });
         ctx.restore();
         continue;
       }
@@ -330,7 +349,7 @@
       }
       ctx.save();
       if (hidden) ctx.globalAlpha = 0.45;
-      drawCharacter(ctx, p.x, p.y, look, { team: p.t, fx: p.fx, fy: p.fy, alive: p.a, me: p.id === opts.meId, scale: k, lift });
+      drawCharacter(ctx, p.x, p.y, look, { num:opts.numbers?.[p.id],team: p.t, fx: p.fx, fy: p.fy, alive: p.a, me: p.id === opts.meId, scale: k, lift });
       ctx.restore();
 
       ctx.save();
@@ -505,5 +524,31 @@
     return out;
   }
 
-  window.Render = { TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, drawArena, drawBursts, lobbyPositions, Smoother, cardImage, mapThumb };
+
+  // Track takeoff once, including the local prediction and its later server echo.
+  const flights=new Map()
+  function jumpHeights(players,paused,phase,now=performance.now()){
+    if(phase!=='play'){flights.clear();return}
+    const ids=new Set()
+    for(const p of players){
+      ids.add(p.id)
+      let f=flights.get(p.id)
+      if(!f&&p.j&&p.a){
+        const high=p.spring||p.e==='super'||(p.ty==='jumper'&&p.kc>=59)
+        f={last:now,age:0,duration:1000*(high?Abilities.SUPER_JUMP.time:Abilities.JUMP_TIME),height:high?50:33}
+        flights.set(p.id,f)
+      }
+      if(!f){p.lift=0;continue}
+      if(!paused)f.age+=Math.min(100,Math.max(0,now-f.last))
+      f.last=now
+      const u=Math.min(1,f.age/f.duration)
+      // Smooth the last part of descent and absorb impact over 110 ms.
+      const v=u<.72?u:.72+.28*(1-((1-u)/.28)**2*(2-(1-u)/.28))
+      const settle=Math.max(0,Math.min(1,(f.age-f.duration)/110))
+      p.lift=p.a&&settle<1?4*f.height*v*(1-v)-1.35*Math.sin(Math.PI*settle)**2:0
+      if(!p.a||(!p.j&&settle===1))flights.delete(p.id)
+    }
+    for(const id of flights.keys())if(!ids.has(id))flights.delete(id)
+  }
+  window.Render = { jumpHeights, TEAM_COLOR, fillCanvas, fitCanvas, drawMap, drawCharacter, drawPlayers, drawMinimap, drawArena, drawBursts, lobbyPositions, Smoother, cardImage, mapThumb };
 })();

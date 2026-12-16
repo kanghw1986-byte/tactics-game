@@ -13,9 +13,9 @@
   // ---------- 캐릭터 꾸미기 ----------
   let look = (() => {
     try { const l = JSON.parse(localStorage.getItem('tactics:look')); if (l) return Looks.clean(l); } catch (e) {}
-    return Looks.random();
+    return Looks.clean({top:3});
   })();
-  let fitting=null,kitTeam=0
+  let flatPreview=false,fitting=null,kitTeam=0
   const pv=$('pv')
   function drawPreview(){
     if(fitting){
@@ -25,40 +25,62 @@
       $('teamSample').style.color=kitTeam?'#ff9397':'#86caff'
       return
     }
+    if(!flatPreview)return
     const c=pv.getContext('2d');c.clearRect(0,0,200,250)
     Render.drawCharacter(c,100,165,look,{team:kitTeam,scale:3.6,fx:0,fy:.3})
   }
   View3D.fitting($('model')).then(api=>{
-    fitting=api;drawPreview();pv.hidden=true;$('model').hidden=false;$('closet').hidden=false
+    fitting=api;drawPreview();$('model').classList.add('ready91');pv.hidden=true;$('model').hidden=false;$('closet').hidden=false;$('actions92').hidden=false
     $('modelStatus').textContent='드래그해서 회전 · 팀 버튼은 미리보기용'
-  }).catch(e=>{console.warn(e);$('modelStatus').textContent='3D를 불러오지 못해 2D로 표시합니다.'})
+  }).catch(e=>{console.warn(e);fitting=null;flatPreview=true;$('model').hidden=true;pv.hidden=false;drawPreview();$('modelStatus').textContent='3D를 불러오지 못해 2D로 표시합니다.'})
+  $('jog92').onclick=()=>fitting?.animate(1)
+  $('hop92').onclick=()=>fitting?.animate(2)
   $('spin').onclick=()=>fitting.turn()
   $('zoomLook').onclick=()=>{$('zoomLook').textContent=fitting.zoom()?'전신':'확대'}
   $('teamSample').onclick=()=>{kitTeam=1-kitTeam;drawPreview()}
 
-  function buildParts() {
-    const box = $('parts'); box.innerHTML = '';
-    for (const key of ['gender','face','skin','cheek','hair','hairColor','top','outfit','hat','acc']) {
-      const part=Looks.PARTS.find(p=>p.key===key);
-      const row = document.createElement('div'); row.className = 'part';
-      const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = part.label;
-      const prev = document.createElement('button'); prev.textContent = '◀';
-      const val = document.createElement('span'); val.className = 'val';
-      const next = document.createElement('button'); next.textContent = '▶';
-      const show = () => {
-        val.innerHTML = '';
-        if (part.colors) { const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = part.colors[look[part.key]]; val.appendChild(sw); }
-        val.appendChild(document.createTextNode(part.names[look[part.key]]));
-      };
-      prev.setAttribute('aria-label',part.label+' 이전');next.setAttribute('aria-label',part.label+' 다음');const step = (d) => { look[part.key] = (look[part.key] + d + part.names.length) % part.names.length; show(); changed(); };
-      prev.onclick = () => step(-1); next.onclick = () => step(1);
-      show();
-      row.append(lbl, prev, val, next);
-      box.appendChild(row);
+  const pages=[
+    ['얼굴',['gender','face','mood','skin','eye','cheek']],
+    ['헤어',['hair','hairColor','hat']],
+    ['옷장',['top','outfit','pants','shoes']],
+    ['소품',['acc','accent','hat']]
+  ]
+  let page=0,selected=['mood','hair','top','acc']
+  function buildParts(){
+    const box=$('parts');box.replaceChildren()
+    function row(cls){const d=document.createElement('div');d.className=cls;box.append(d);return d}
+    function button(parent,label,on,action){
+      const b=document.createElement('button');b.type='button';b.textContent=label
+      b.setAttribute('aria-pressed',String(on));b.onclick=action;parent.append(b);return b
     }
+    const tabs=row('tabs92')
+    pages.forEach(([label],i)=>button(tabs,label,i===page,()=>{page=i;buildParts()}))
+    const keys=row('keys92'),key=selected[page]
+    for(const id of pages[page][1]){
+      const p=Looks.PARTS.find(s=>s.key===id)
+      const b=button(keys,p.label,id===key,()=>{selected[page]=id;buildParts()})
+      const name=document.createElement('small');name.textContent=p.names[look[id]];b.append(name)
+    }
+    const part=Looks.PARTS.find(p=>p.key===key)
+    const caption=row('caption92')
+    caption.textContent=part.label+'  ·  '+part.names.length+'가지'
+    const opts=row('opts92')
+    part.names.forEach((name,i)=>{
+      const b=button(opts,name,look[key]===i,()=>{
+        look[key]=i;changed();buildParts()
+      })
+      if(part.colors){
+        const dot=document.createElement('span');dot.style.background=part.colors[i];b.prepend(dot)
+      }
+    })
+    const help=row('note92')
+    help.textContent=page===1&&[1,2,5,13,14,17].includes(look.hat)?'모자에 가려진 머리는 모자 → 없음으로 확인하세요.':page===2?'팀 색은 유지되고 옷 색은 무늬와 장식에 적용돼요.':page===3?'배낭과 날개는 앞뒤 버튼으로 확인해 보세요.':'원하는 항목을 골라 내 선수를 꾸며 보세요.'
   }
+  $('reset92').onclick=()=>{look=Looks.clean({top:3,skin:0,hairColor:0});changed();buildParts()}
+
+
   function changed() {
-    localStorage.setItem('tactics:look', JSON.stringify(look));
+    if(!editing)localStorage.setItem('tactics:look', JSON.stringify(look));
     drawPreview();
   }
   $('rand').onclick = () => { look = Looks.random(); buildParts(); changed(); };
@@ -110,7 +132,7 @@
   }
   $('dressBtn').onclick = () => {
     if (!room || (room.phase !== 'lobby' && room.phase !== 'ended')) return;
-    editing = true;kitTeam=me?.team===1?1:0; setJoinMode(); drawPreview();
+    editing = true;look=Looks.clean(me?.look||look);buildParts();kitTeam=me?.team===1?1:0; setJoinMode(); drawPreview();
     $('game').classList.add('hidden'); $('join').classList.remove('hidden');
   };
 
@@ -143,7 +165,12 @@
   let teamCards = {}, exposedCards = {}, known = {};
   socket.on('team', (info) => { teamCards = info.cards || {}; exposedCards = info.exposed || {};  updateUI(); });
   socket.on('fight', (f) => setTimeout(() => addFight(f), 150));
-  socket.on('you', (y) => { me = y; kitTeam=y.team===1?1:0; updateCard(); updateUI(); drawPreview(); });
+  socket.on('you', (y) => { me = y;
+    if(!editing && y.look){
+      look=Looks.clean(y.look)
+      localStorage.setItem('tactics:look', JSON.stringify(look))
+    }
+    kitTeam=y.team===1?1:0; updateCard(); updateUI(); drawPreview(); });
   StateWire.listen(socket, (s) => { state = s; stateNew = true; });
   let stateNew = false;
   // 스킬 효과 (누가 어떤 스킬을 썼는지 모두에게 보임)
@@ -548,6 +575,13 @@
   new ResizeObserver(resize).observe($('stage'));
   let cam = null;
 
+  function skillDial(mine,{w,h,dpr}){
+      if(mine?.a&&mine.kc>=0&&room.phase==='play'&&mine.id===me.id){
+          ctx.save();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.translate(w-54,h-68);ctx.fillStyle='#132336df';ctx.beginPath();ctx.arc(0,0,34,0,Math.PI*2);ctx.fill()
+          ctx.lineWidth=4;ctx.strokeStyle=mine.kc?'#ffd86d':'#6bf2b0';ctx.beginPath();ctx.arc(0,0,30,-Math.PI/2,-Math.PI/2+Math.PI*2*(1-Math.min(1,mine.kc/Abilities.SKILL_CD)));ctx.stroke()
+          ctx.textAlign='center';ctx.font='18px sans-serif';ctx.fillStyle='white';ctx.fillText(Abilities.skillOf(mine.ty).icon,0,0);ctx.font='bold 12px sans-serif';ctx.fillText(mine.kc?mine.kc+'초':'K 준비',0,17);ctx.restore()
+        }
+  }
   function frame() {
     requestAnimationFrame(frame);
     if (!room || !me || editing) return;
@@ -561,7 +595,7 @@
       const raw = state.players.find(p => p.id === me.id);
       if (raw) { // 내 캐릭터는 서버를 기다리지 않고 바로 움직임
         const pos = room.paused ? raw : predictMe(raw, map, players);
-        players = players.map(p => (p.id === me.id ? { ...p, x: pos.x, y: pos.y, fx: pos.fx, fy: pos.fy, j: pos.j || p.j } : p));
+        players = players.map(p => (p.id === me.id ? { ...p, x: pos.x, y: pos.y, fx: pos.fx, fy: pos.fy, j: pos.j || p.j, spring: localJump?.superJ } : p));
       }
       mine = players.find(p => p.id === me.id);
       $('timer').textContent = fmt(state.timeLeft);
@@ -576,6 +610,7 @@
     if(room.phase==='play'&&room.settings.mode==='fog'&&mine?.a){
       players=players.filter(p=>p.t===me.team||Math.hypot(p.x-mine.x,p.y-mine.y)<=310)
     }
+    Render.jumpHeights(players,room.paused,room.phase)
     Nine.frame(mine,players,room,me,map);
     Footsteps.update(map.id,room.paused?'paused':room.phase,mine);
     const watching=classroom.follow(mine,players,me.team)
@@ -598,6 +633,10 @@
     }
     const use3d = viewMode !== '2d' && v3;
     if (v3) v3.show(!!use3d);
+    if(viewMode!=='2d'&&!v3){
+      ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#132337';ctx.fillRect(0,0,w,h)
+      ctx.fillStyle='white';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.fillText('3D 경기장 준비 중…',w/2,h/2);return
+    }
     if (use3d) return frame3d(map, players, mine, looks, types, follow);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1d2330'; ctx.fillRect(0, 0, cv.width, cv.height);
@@ -613,14 +652,14 @@
     // 경기 중에는 아웃된 사람은 경기장에서 빠짐 (끝나면 다시 보여서 카드 공개)
     const shown = playing ? players.filter(p => p.a) : players;
     if(playing)Goals9.draw(ctx,play9.objective,p=>[p.x,p.y],1)
-    Render.drawPlayers(ctx, shown, { meId: me.id, myTeam: me.team, cards, cardName: Rules.cardName, looks, types, charScale, heads: playing ? headCards() : null });
+    Render.drawPlayers(ctx, shown, { numbers:Object.fromEntries(room.players.map((p,i)=>[p.id,i])), meId: me.id, myTeam: me.team, cards, cardName: Rules.cardName, looks, types, charScale, heads: playing ? headCards() : null });
     if (playing) {
       const pos = {}; for (const p of shown) pos[p.id] = p;
       Render.drawBursts(ctx, bursts, pos, charScale);
     }
     drawExits(looks, charScale, { dpr, w, h, zoom, cx, cy });
 
-    showJump(mine);
+    showJump(mine);skillDial(mine,view);
 
     // 미니맵: 우리 팀은 항상, 상대는 레이더가 켜졌을 때 · 경기장이 좁아질 때 · 추적 스킬을 쓸 때
     if (follow && (map.W > VIEW||room.settings.mode!=='classic'||room.settings.tactics)) {
@@ -747,11 +786,7 @@
       ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + f.x * 14, py + f.y * 14); ctx.stroke();
       // 체력 막대 (화면 아래 가운데)
-      if(mine.kc>=0&&room.phase==='play'&&mine.id===me.id){
-          ctx.save();ctx.translate(w-54,h-68);ctx.fillStyle='#132336df';ctx.beginPath();ctx.arc(0,0,34,0,Math.PI*2);ctx.fill()
-          ctx.lineWidth=4;ctx.strokeStyle=mine.kc?'#ffd86d':'#6bf2b0';ctx.beginPath();ctx.arc(0,0,30,-Math.PI/2,-Math.PI/2+Math.PI*2*(1-mine.kc/60));ctx.stroke()
-          ctx.textAlign='center';ctx.font='18px sans-serif';ctx.fillStyle='white';ctx.fillText(Abilities.skillOf(mine.ty).icon,0,0);ctx.font='bold 12px sans-serif';ctx.fillText(mine.kc?mine.kc+'초':'K 준비',0,17);ctx.restore()
-        }
+      skillDial(mine,view)
         if (mine.a && typeof mine.st === 'number') {
         const bw = Math.min(220, w * 0.4), bx = w / 2 - bw / 2, by = h - 26;
         ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fillRect(bx - 2, by - 2, bw + 4, 14);
@@ -856,10 +891,10 @@
       body.x += localJump.dx * localJump.v * dt; body.y += localJump.dy * localJump.v * dt;
       Physics.pushOut(body, obs, map.W, map.H, localJump.superJ ? 'all' : 'low');
       jumping = true;
-      if (now >= localJump.end && (!Physics.overlaps(body, obs, !localJump.superJ) || now > localJump.end + 500)) {
+      if (now >= localJump.end && (!Physics.overlaps(body, obs, !localJump.superJ) || now > localJump.end + (localJump.superJ ? 500 : 300))) {
         localJump = null; Physics.pushOut(body, obs, map.W, map.H);
       }
-    } else if (!raw.j) {
+    } else { // Continue ground movement while the server confirms landing.
       const v = inputVec(), len = Math.hypot(v.x, v.y);
       if (len > 0.05) {
         const speed = Physics.speedOf(A, { running: v.run && !raw.tr, tired: raw.tr, dash: raw.e === 'dash', outside: Physics.outsideZone(body, state.zone) });

@@ -3,7 +3,7 @@ function Ceremony(feed){
   const root=document.getElementById('ceremony'),canvas=document.getElementById('festival');
   const ctx=canvas.getContext('2d'),button=document.getElementById('replay');
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let start=0,key='',cast=[],show=null,winner=null,token=0,active=false;
+  let fallback=false,start=0,key='',cast=[],show=null,winner=null,token=0,active=false;
   function stop(){
     if(!active)return;
     active=false;token++;root.hidden=true;show?.dispose();show=null;
@@ -11,14 +11,14 @@ function Ceremony(feed){
   }
   function begin(){
     if(!cast.length)return;
-    active=true;start=performance.now();root.hidden=false;button.textContent='기록 보기';
+    fallback=false;active=true;start=performance.now();root.hidden=false;button.textContent='기록 보기';
     const old=document.getElementById('victors'),fresh=document.createElement('canvas');
     fresh.id='victors';old.replaceWith(fresh);
     const ticket=++token;
     feed.celebrate();
     View3D.podium(fresh,cast).then(v=>{
-      if(ticket!==token)v.dispose();else show=v;
-    }).catch(()=>{fresh.hidden=true});
+      if(ticket!==token)v.dispose();else {show=v;start=performance.now()}
+    }).catch(()=>{if(ticket===token){fresh.hidden=true;fallback=true;start=performance.now()}});
   }
   button.onclick=()=>active?stop():begin();
   function sync(room){
@@ -61,7 +61,7 @@ function Ceremony(feed){
   }
   function paint(){
     if(!active)return false;
-    const age=(performance.now()-start)/1000;
+    const age=show||fallback?(performance.now()-start)/1000:0;
     if(age>=12){stop();return false}
     const t=reduced?.28:age;
     const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return true;
@@ -100,12 +100,13 @@ function Ceremony(feed){
         const lift=reduced?0:unit*11*Math.max(0,1-((u-.38)/.35)**2);
         spots.push({x,y:y-3,lift,unit});
         ctx.fillStyle='#03061888';ctx.beginPath();ctx.ellipse(x,y-4,unit*17,unit*3,0,0,Math.PI*2);ctx.fill();
-        if(!show)Render.drawCharacter(ctx,x,y-lift-unit*24,p.look,{team:p.team,scale:unit*1.35});
+        if(fallback)Render.drawCharacter(ctx,x,y-lift-unit*24,p.look,{team:p.team,scale:unit*1.35});
         ctx.fillStyle=p.team?'#902239':'#154baa';ctx.fillRect(x-step*.48,y+1,step*.96,unit*20);
         ctx.fillStyle='white';ctx.font='bold '+Math.min(unit*14,step*.25,26)+'px sans-serif';
         ctx.fillText(p.name,x,y+unit*11,step*.91);
       }
     }
+    if(!show&&!fallback){ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 18px sans-serif';ctx.fillText('선수 입장 준비 중…',w/2,h*.56)}
     if(show)show.paint(w,h,spots,t);
     return true;
   }
