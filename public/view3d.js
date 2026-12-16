@@ -4,7 +4,7 @@
 (function () {
   const TEAM = ['#2d6cdf', '#e0413a', '#888888'];
   const HAT_COLOR = ['', '#e53935', '#5c6bc0', '#ff80ab', '#424242', '#e6c27a', '#ff9800', '#fafafa'];
-  const EYE = 52;           // 1인칭 눈 높이
+  const EYE = 46;           // 1인칭 눈 높이
   const P = {};
   for (const part of window.Looks.PARTS) P[part.key] = part;
   let Campus, Kid, THREE = null, loading = null;
@@ -16,11 +16,11 @@
   // 3D 도구(Three.js)는 3D를 켤 때만 내려받음 (2D만 쓰면 느려지지 않게)
   function load() {
     if (THREE) return Promise.resolve(THREE);
-    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=921')]).then(([m,model])=>{Kid=model;return THREE=m});
+    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=1000')]).then(([m,model])=>{Kid=model;return THREE=m});
     return loading;
   }
   async function create(stage) {
-    const [,world]=await Promise.all([load(),import('/campus.js?v=921')])
+    const [,world]=await Promise.all([load(),import('/campus.js?v=1000')])
     Campus=world;return new View(stage)
   }
 
@@ -120,8 +120,8 @@
     this.scene = new T.Scene();
     this.scene.background = Campus.sky;
     this.camera = new T.PerspectiveCamera(55, 1, 4, 9000);
-    this.scene.add(new T.HemisphereLight('#ffffff', '#5b6b4a', 2.2));
-    const sun = new T.DirectionalLight('#ffffff', 1.6);
+    this.scene.add(new T.HemisphereLight('#ffffff', '#d9c6a9', 1.85));
+    const sun = new T.DirectionalLight('#fff1dc', 1.65);
     sun.position.set(-0.4, 1, 0.55);
     this.scene.add(sun);
     this.mapKey = ''; this.mapGroup = null;
@@ -155,12 +155,12 @@
     if (this.mapKey === key) return;
     this.mapKey = key;
     if(this.mapGroup){
-      this.scene.remove(this.mapGroup);this.mapGroup.userData.grain?.dispose()
+      this.scene.remove(this.mapGroup);this.mapGroup.userData.outside?.geometry.dispose();this.mapGroup.userData.grain?.dispose()
       this.mapGroup.traverse(m=>{if(m.isInstancedMesh)m.dispose();else if(m.isSprite||m===this.mapGroup.children[0]){m.material.map?.dispose();m.material.dispose();if(!m.isSprite)m.geometry.dispose()}})
     }
     const T = THREE, g = new T.Group();
     // 바닥: 2D 지도 그림을 그대로 바닥 무늬로 씀 (선, 모래밭, 팀 구역 등)
-    const tex = new T.CanvasTexture(Render.mapThumb(map, Math.min(2048, map.W)));
+    const tex = new T.CanvasTexture(Campus.floor(map));
     tex.colorSpace = T.SRGBColorSpace;
     tex.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
     const ground = new T.Mesh(new T.PlaneGeometry(map.W, map.H), new T.MeshLambertMaterial({ map: tex }));
@@ -168,7 +168,7 @@
     g.add(ground);
     const outside = new T.Mesh(new T.PlaneGeometry(map.W + 6000, map.H + 6000), mat('#6c8f55'));
     outside.rotation.x = -Math.PI / 2; outside.position.set(map.W / 2, -2, map.H / 2);
-    g.add(outside);
+    g.add(outside);g.userData.outside=outside;
     // 경기장 테두리 (낮은 울타리)
     const t = 10, fh = 24;
     g.add(mesh(BOX, '#e8e8e8', map.W + t * 2, fh, t, map.W / 2, fh / 2, -t / 2));
@@ -285,7 +285,7 @@
       // 걷는 모습: 움직인 거리만큼 팔다리를 흔듦
       const moved = c.px === null ? 0 : Math.hypot(p.x - c.px, p.y - c.py);
       c.px = p.x; c.py = p.y;
-      const near=!!d.labels||!!fps&&Math.hypot(mine.x-p.x,mine.y-p.y)<(this.quality===0?300:540)
+      const near=!!d.labels&&d.players.length<10||!!fps&&Math.hypot(mine.x-p.x,mine.y-p.y)<(this.quality===0?300:540)
       if(c.g.visible)c.athlete.update(moved,dt,near,p.a,p.lift||0)
       c.jy = p.lift ?? 0;
       c.g.position.set(p.x, 0, p.y);

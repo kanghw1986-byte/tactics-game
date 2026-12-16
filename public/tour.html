@@ -1,0 +1,56 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>택틱스 V10 · 여섯 맵 둘러보기</title>
+<style>
+body{margin:0;background:#172c46;color:white;font:bold 14px system-ui;overflow:hidden}main,canvas{position:absolute;inset:0}header,footer{position:fixed;left:2vw;right:2vw;display:flex;align-items:center;flex-wrap:wrap;gap:6px}header{top:2vh}footer{bottom:2vh}a,button,span{border:none;font:inherit;padding:10px 13px;border-radius:10px;background:#102439e6;color:white;text-decoration:none}a,button{cursor:pointer}b{padding-right:8px;color:#ffdd71}button:hover,a:hover,button.active{background:#86f0cf;color:#13324c}#dot{position:fixed;top:50%;left:50%;background:white;width:6px;height:6px;border-radius:50%;pointer-events:none}#view{margin-left:auto}@media(max-width:860px){a,button,span{font-size:12px;padding:7px}}
+</style><main></main><header><span><b>V10</b>맵 둘러보기</span></header><div id="dot"></div><footer><span id="hint">운동장을 불러오는 중…</span><button id="view">전체 보기</button><a href="/gallery.html">꾸미기 도감</a><a href="/">학생 입장</a><a href="/teacher">교사용</a></footer>
+<script src="/shared/maps.js"></script><script src="/shared/physics.js"></script><script src="/shared/looks.js?v=1000"></script><script src="/shared/render.js?v=1000"></script><script src="/view3d.js?v=1000"></script>
+<script>
+const $=s=>document.querySelector(s)
+async function start(){
+ const view=await View3D.create($('main')),keys=new Set(),numbers={1:6,2:1,3:2},looks={1:{hair:10},2:{hair:10,hairColor:1},3:{gender:1,hair:6,hairColor:2,top:3}}
+ let map,me,players,air=false,drag=false,vy=0,last=performance.now(),energy=1,rest=false
+ const buttons={}
+ function choose(id){
+  map=Maps.buildMap(id,'small')
+  me={x:map.W*.21,y:map.H*.55,id:1,n:'나',t:0,a:true,lift:0};vy=0;energy=1;rest=false
+  if(id==='playground'){me.x=456;me.y=718}
+  if(id==='soccer'){me.x=390;me.y=530}
+  if(id==='volleyball'){me.x=195;me.y=505}
+  if(id==='school'){me.x=225;me.y=273}
+  if(id==='forest'){me.x=260;me.y=397}
+  Physics.pushOut(me,map.obstacles,map.W,map.H)
+  let angle=({playground:.33,school:.3,forest:1.58,soccer:1.22,gym:1.72,volleyball:1.45})[id]
+  view.yaw=angle;view.pitch=-.065;view.camPos=null
+  players=[me,...[2,3].map((id,i)=>{let a=angle+(i?.53:-.48),d=i?171:114
+   let p={x:me.x+Math.sin(a)*d,y:me.y-Math.cos(a)*d,id,n:i?'하늘':'햇살',t:i,a:true}
+   Physics.pushOut(p,map.obstacles,map.W,map.H);return p})]
+  for(let k in buttons)buttons[k].classList.toggle('active',k===id)
+ }
+ for(const [id,m] of Object.entries(Maps.MAPS)){let b=document.createElement('button');b.textContent=m.name;b.onclick=()=>{choose(id);b.blur()};buttons[id]=b;$('header').append(b)}
+ choose('playground')
+ $('#hint').textContent='화면 클릭 후 마우스 회전 · WASD 이동 · Shift 달리기 · Space 점프 · Esc 해제'
+ $('#view').onclick=()=>{air=!air;$('#view').textContent=air?'1인칭':'전체 보기';$('#dot').hidden=air;$('#view').blur()}
+ onkeydown=e=>{if(e.altKey||e.ctrlKey||e.metaKey)return;keys.add(e.code);if(e.repeat)return
+ if(e.code==='KeyV')$('#view').click()
+ if(e.code==='Space'){e.preventDefault();if(!me.lift)vy=189}}
+ onkeyup=e=>keys.delete(e.code);onblur=()=>{keys.clear();drag=false}
+ view.canvas.onmousedown=()=>{drag=true;try{view.canvas.requestPointerLock()?.catch(()=>{})}catch{}}
+ onmouseup=()=>drag=false
+ onmousemove=e=>{if(drag||document.pointerLockElement){view.yaw+=e.movementX*.0024;view.pitch=Physics.clamp(view.pitch-e.movementY*.0024,-1,1)}}
+ function tick(now){
+  const dt=Math.min(.06,(now-last)/1000),k=s=>+keys.has(s);last=now
+  view.yaw+=(k('KeyE')-k('KeyQ'))*dt*2
+  const f=view.forward(),u=k('KeyW')-k('KeyS'),r=k('KeyD')-k('KeyA'),shift=k('ShiftLeft')||k('ShiftRight')
+  if(!shift&&energy>.25)rest=false
+  const fast=shift&&!rest&&(u||r),dist=(fast?250:134)*dt/Math.max(1,Math.hypot(u,r))
+  energy=Physics.clamp(energy+dt*(fast?-.15:.11),0,1);if(!energy)rest=true
+  me.fx=f.x;me.fy=f.y;me.x+=(f.x*u-f.y*r)*dist;me.y+=(f.y*u+f.x*r)*dist
+  vy-=465*dt;me.lift=Math.max(0,me.lift+vy*dt);if(!me.lift)vy=0
+  Physics.pushOut(me,map.obstacles,map.W,map.H,me.lift>18?'low':null)
+  for(let p of players.slice(1)){p.fx=me.x-p.x;p.fy=me.y-p.y}
+  view.place($('main'),innerWidth,innerHeight);view.render({map,players,meId:1,myTeam:0,numbers,looks,mode:air?'tilt':'fps',follow:!air,air:air?{x:map.W/2,y:map.H/2,zoom:.94}:null})
+  requestAnimationFrame(tick)
+ }
+ tick(performance.now())
+}
+start().catch(e=>{$('#hint').textContent='3D 시작 실패 · '+e.message;console.error(e)})
+</script></html>
