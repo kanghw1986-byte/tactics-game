@@ -1,5 +1,8 @@
 import * as T from '/vendor/three.module.js'
-async function load(name){let t=await new T.TextureLoader().loadAsync('/art/'+name+'.png');t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t}
+async function load(name){try{let t=await new T.TextureLoader().loadAsync('/art/'+name+'.png');t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;return t}catch{
+ window.dispatchEvent(new Event("texture10"));return tex(128,128,c=>{c.fillStyle=name==='leaves'?'#498348':name==='bark'?'#805232':'#b5a890'
+ if(name==='leaves'){c.beginPath();c.arc(64,64,61,0,7);c.fill()}else c.fillRect(0,0,128,128)})
+}}
 const [dirt,bark,leaves]=await Promise.all(['dirt','bark','leaves'].map(load))
 
 let seed=73,R=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)

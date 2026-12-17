@@ -835,7 +835,7 @@ io.on('connection', (socket) => {
   socket.on('health9',d=>{
     if(!player||!d)return
     const num=v=>clamp(Math.round(+v||0),0,9999)
-    diagnostics.set(player,{ms:num(d.ms),fps:num(d.fps),gpu:!!d.gpu,hidden:!!d.hidden,at:Date.now()})
+    diagnostics.set(player,{ms:num(d.ms),fps:num(d.fps),gpu:!!d.gpu,mode:['fps','tilt','flat','loading','retry','lite','error'].includes(d.mode)?d.mode:'',issue:['webgl','timeout','context','render','load','texture'].includes(d.issue)?d.issue:'',fails:num(d.fails),hidden:!!d.hidden,at:Date.now()})
   })
   const touch = () => { if (room) room.touched = Date.now(); };
   const teacherOnly = (fn) => (...args) => { if (room && isTeacher) { touch(); fn(...args); } };

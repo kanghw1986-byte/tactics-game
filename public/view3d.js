@@ -10,17 +10,17 @@
   let Campus, Kid, THREE = null, loading = null;
 
   function supported() {
-    try { const c = document.createElement('canvas'); return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl'))); }
+    try { const c = document.createElement('canvas'); return !!window.WebGL2RenderingContext; }
     catch (e) { return false; }
   }
   // 3D 도구(Three.js)는 3D를 켤 때만 내려받음 (2D만 쓰면 느려지지 않게)
-  function load() {
+  function load(retry=0) {
     if (THREE) return Promise.resolve(THREE);
-    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=1001')]).then(([m,model])=>{Kid=model;return THREE=m}).catch(err=>{loading=null;throw err});
+    if (!loading) loading = Promise.all([import('/vendor/three.module.js'),import('/school-kid.js?v=1003'+(retry?'&retry='+retry:''))]).then(([m,model])=>{Kid=model;return THREE=m}).catch(err=>{loading=null;throw err});
     return loading;
   }
-  async function create(stage) {
-    const [,world]=await Promise.all([load(),import('/campus.js?v=1001')])
+  async function create(stage,retry=0) {
+    const [,world]=await Promise.all([load(retry),import('/campus.js?v=1003'+(retry?'&retry='+retry:''))])
     Campus=world;return new View(stage)
   }
 
@@ -114,9 +114,9 @@
     const T = THREE;
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'cv3d';
-    stage.insertBefore(this.canvas, stage.firstChild);
+    
     this.renderer = new T.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'low-power' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25)); // 느린 크롬북을 위해 해상도를 조금 낮춤
+    stage.insertBefore(this.canvas,stage.firstChild);this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25)); // 느린 크롬북을 위해 해상도를 조금 낮춤
     this.scene = new T.Scene();
     this.scene.background = Campus.sky;
     this.camera = new T.PerspectiveCamera(55, 1, 4, 9000);
@@ -446,7 +446,7 @@
         if(canvas.getContext('webgl2',{alpha:true,antialias:true}))return await hardwareFitting(canvas)
       }catch(err){console.warn('WebGL preview',err);if(canvas.getContext('webgl2'))throw err}
     }
-    const [core,kid]=await Promise.all([import('/vendor/three.core.js'),import('/school-kid.js?v=1001')])
+    const [core,kid]=await Promise.all([import('/vendor/three.core.js'),import('/school-kid.js?v=1003')])
     return cpuFitting(canvas,core,kid)
   }
   async function hardwareFitting(canvas){

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>택틱스 V10.0.1</title>
-<link rel="stylesheet" href="/style.css?v=1001">
+<title>택틱스 V10.0.3</title>
+<link rel="stylesheet" href="/style.css?v=1003">
 </head>
 <body>
 
 <div id="join" class="center">
   <div class="panel wide">
-    <h1>택틱스 V10.0.1</h1>
+    <h1>택틱스 V10.0.3</h1>
     <div class="muted" id="joinSub">선생님이 알려준 방 코드와 내 이름을 입력하고, 내 캐릭터를 꾸며 보세요.</div>
     <div class="joinrow" id="idFields">
       <div><label for="code">방 코드</label><input id="code" inputmode="numeric" maxlength="4" placeholder="예: 4821" autocomplete="off"></div>
@@ -23,7 +23,7 @@
       </div>
       <div class="parts" id="parts"></div>
     </div>
-    <a href="/tour.html" target="_blank" rel="noopener" style="float:right;color:#8ee3da;margin-left:12px;font-size:13px">맵 둘러보기 ↗</a><a href="/gallery.html" target="_blank" rel="noopener" style="float:right;color:#8ee3da;font-size:13px">꾸미기 도감 ↗</a><details><summary>기기 변경 · 교사 승인</summary><input id="transfer9" autocomplete="off" maxlength="10" placeholder="교사가 발급한 임시 코드"></details><button id="joinBtn" class="big">입장하기</button>
+    <a href="/tour.html" target="_blank" rel="noopener" style="float:right;color:#8ee3da;margin-left:12px;font-size:13px">맵 둘러보기 ↗</a><a href="/gallery.html" target="_blank" rel="noopener" style="float:right;color:#8ee3da;font-size:13px">꾸미기 도감 ↗</a><details><summary>기기 변경 · 교사 승인</summary><input id="transfer9" autocomplete="off" maxlength="10" placeholder="교사가 발급한 임시 코드"></details><div style="clear:both;padding:8px 0;color:#a5e5dc;font-size:14px"><span role="status" id="status10">V10 준비 중</span> <button class="ghost" id="retry10" hidden>3D 복구</button></div><button id="joinBtn" class="big">입장하기</button>
     <div id="joinErr" class="error"></div>
   </div>
 </div>
@@ -54,7 +54,7 @@
       <div class="score"><span class="t0" id="s0">0</span> : <span class="t1" id="s1">0</span></div>
             <button id="viewBtn" class="ghost musicBtn" title="화면 바꾸기: 2D → 3D → 1인칭 (V 키)">🗺️ 2D</button>
 </section><section style="display:flex;gap:6px;flex-wrap:wrap;padding:7px 12px"><button id="musicBtn" class="ghost musicBtn" title="배경음악 켜기/끄기">🔇 음악</button>
-<button id="sfx" class="ghost musicBtn">효과음</button><button id="qualityBtn" class="ghost musicBtn">화질 자동</button>    </section>
+<button id="sfx" class="ghost musicBtn">효과음</button><button id="recover10" hidden class="ghost">3D 복구</button><button id="qualityBtn" class="ghost musicBtn">화질 자동</button>    </section>
     <section>
       <div class="topbar">
         <h3 style="margin:0">나: <span id="meName"></span> · <span id="meTeam"></span></h3>
@@ -92,15 +92,28 @@
 <script src="/shared/state-wire.js"></script>
 <script src="/shared/rules.js"></script>
 <script src="/shared/maps.js"></script>
-<script src="/shared/looks.js?v=1001"></script>
+<script src="/shared/looks.js?v=1003"></script>
 <script src="/shared/abilities.js"></script>
 <script src="/shared/physics.js"></script>
 <script src="/shared/props.js"></script>
-<script src="/shared/render.js?v=1001"></script>
+<script src="/shared/render.js?v=1003"></script>
 <script src="/shared/cards.js"></script>
 <script src="/shared/music.js"></script>
-<script src="/view3d.js?v=1001"></script>
+<script src="/view3d.js?v=1003"></script>
 <script src="/sound.js"></script>
-<script src="/goals.js"></script><script src="/tactics.js"></script><script src="/nine.js"></script><script src="/classroom.js"></script><script src="/student.js?v=1001"></script>
+<script src="/goals.js"></script><script src="/tactics.js"></script><script src="/nine.js?v=1003"></script><script src="/classroom.js"></script><style>
+#final10{position:fixed;inset:0;background:#08152b;color:white;z-index:2147483647;text-align:center}
+#final10 [hidden],#final10[hidden],#retry10[hidden],#recover10[hidden],#final10 #replay{display:none!important}
+#final10 canvas,#final10 #ceremony{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#board10{box-sizing:border-box;height:100%;background:radial-gradient(ellipse at top,#22467b,#071125 80%);padding:5vh 6vw 90px;overflow:auto;font-size:clamp(14px,2.5vh,24px)}
+#board10 h1{color:#ffdf86;font-size:2em}
+#board10 h2{font-size:1.12em;margin:1.2vh auto;max-width:780px;padding:.42em;border-radius:12px;background:#ffffff12;overflow-wrap:anywhere}
+#board10 h2:first-of-type{color:#ffdf86;background:#f5c66021}
+#skip10{position:absolute;right:16px;bottom:16px;background:#ffdf86;color:#102245;border-radius:18px;padding:10px 20px;font-weight:bold}
+</style>
+<section id="final10" hidden><canvas id="film10" hidden></canvas>
+<div id="ceremony" hidden><canvas id="festival"></canvas><canvas id="victors"></canvas></div>
+<button id="replay" hidden></button><div id="board10" hidden></div><button id="skip10">다음</button></section>
+<script src="/ceremony.js?v=1003"></script><script src="/final10.js?v=1003"></script><script src="/student.js?v=1003"></script>
 </body>
 </html>

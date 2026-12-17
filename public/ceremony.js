@@ -1,4 +1,4 @@
-// 시상식은 중계 창에만 생성. WebGL이 없으면 같은 외형 설정으로 2D 캐릭터를 그린다.
+// 시상식은 중계 및 학생 화면에서 사용. WebGL이 없으면 같은 외형 설정으로 2D 캐릭터를 그린다.
 function Ceremony(feed){
   const root=document.getElementById('ceremony'),canvas=document.getElementById('festival');
   const ctx=canvas.getContext('2d'),button=document.getElementById('replay');
@@ -17,7 +17,7 @@ function Ceremony(feed){
     const ticket=++token;
     feed.celebrate();
     View3D.podium(fresh,cast).then(v=>{
-      if(ticket!==token)v.dispose();else {show=v;start=performance.now()}
+      if(ticket!==token||fallback)v.dispose();else {show=v;start=performance.now()}
     }).catch(()=>{if(ticket===token){fresh.hidden=true;fallback=true;start=performance.now()}});
   }
   button.onclick=()=>active?stop():begin();
@@ -61,6 +61,7 @@ function Ceremony(feed){
   }
   function paint(){
     if(!active)return false;
+    if(!show&&!fallback&&performance.now()-start>3000){fallback=true;start=performance.now();document.getElementById('victors').hidden=true}
     const age=show||fallback?(performance.now()-start)/1000:0;
     if(age>=12){stop();return false}
     const t=reduced?.28:age;
